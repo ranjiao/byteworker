@@ -79,7 +79,6 @@ ln -s "$SKILL_DIR/viewer" "$SERVE_ROOT/app"
 ln -s "$KBDIR" "$SERVE_ROOT/kb"
 
 URL="http://localhost:$PORT/app/index.html?launch=${SERVE_ROOT##*.}"
-DEBUG_URL="http://localhost:$PORT/app/dreaming-debug.html"
 API_TOKEN=$("$PYTHON_BIN" - <<'PY'
 import secrets
 print(secrets.token_urlsafe(24))
@@ -99,23 +98,20 @@ required = bool(value.get("access_token_required", True))
 print("token" if required else "none")
 PY
 )
-URL_WITH_TOKEN="$URL&api_token=$API_TOKEN"
 if [ "$AUTH_MODE" = "token" ]; then
-  OPEN_URL="$URL_WITH_TOKEN"
-  echo "访问保护:已开启(知识库文件、Dreaming 日志、设置均需口令；页面代码公开；内部路径始终禁止)"
+  OPEN_URL="$URL&api_token=$API_TOKEN"
 else
   OPEN_URL="$URL"
   echo "访问保护:已关闭(仅绑定本机 127.0.0.1)"
 fi
 echo "byteworker viewer → $OPEN_URL"
-echo "Dreaming 调试日志 → $DEBUG_URL?api_token=$API_TOKEN"
-echo "(本地 viewer server;Ctrl-C 停止)"
 
 # 1 秒后开浏览器(等服务器起来)
 ( sleep 1
-  if command -v open >/dev/null 2>&1; then open "$OPEN_URL"
-  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$OPEN_URL"
-  fi ) &
+  if command -v open >/dev/null 2>&1; then open "$OPEN_URL" >/dev/null 2>&1
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$OPEN_URL" >/dev/null 2>&1
+  else exit 0
+  fi || echo "请在浏览器中打开上面的 Viewer 地址。" >&2 ) &
 
 # 不用 exec —— 保留 trap,python 退出后能清理临时目录
 "$PYTHON_BIN" "$SKILL_DIR/bin/viewer-server.py" \

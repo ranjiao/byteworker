@@ -163,7 +163,7 @@ process 的摘要同时保存 `accounting.performance`，来自本轮租约内�
 逐阶段耗时为子运行累加；并发可能超过整轮墙钟。子运行内无已结束阶段的时间和子运行之外的墙钟
 单列，不能推断为模型耗时。宿主实际调用耗时、间隔和 token 仅在上报后汇总，估算与实测分开。
 
-本地 viewer 启用访问保护时，日志 API 与知识库文件、设置 API 均需本次会话口令；使用启动输出或设置页中的带口令链接打开调试页。
+本地 viewer 启用访问保护时，日志 API 与知识库文件、设置 API 均需本次会话口令。打开 Viewer 后，可从设置页的「查看运行日志」进入带口令的调试页。
 本地 viewer 提供专用调试页，路径固定为 `/app/dreaming-debug.html`；启动 `bin/browse.sh` 后访问：
 `http://localhost:<端口>/app/dreaming-debug.html`。该页面不挂到主页面导航，供 Agent 和维护者直接
 通过 URL 查看 run list、阶段事件、process Finding/evidence、报告产物和 maintenance/recovery

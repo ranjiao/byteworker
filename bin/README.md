@@ -136,7 +136,7 @@ cd "$BYTEWORKER_ROOT"
 | `pull_doc_comments.py` | Agent / 维护者 | 拉取飞书文档全部评论和回复 | 只向 stdout 输出 JSON |
 | `pull-chat.sh` | Agent / 维护者 | 拉取群聊窗口逐字稿和 locator | 写临时或显式输出文件 |
 | `resolve-users.sh` | Agent / 维护者 | open_id 批量解析为身份与当前通讯录画像 | 只读外部通讯录 |
-| `browse.sh` | 用户 | 启动本地只读 Viewer | 只写临时服务目录 |
+| `browse.sh` | 用户 | 启动本地 Viewer | 创建临时服务目录和本机服务日志 |
 | `check-deps.sh` | 用户 / 安装流程 | 用同一 resolver 检查运行依赖 | 只读 |
 | `rebuild-index.sh` | Agent / 维护者 | 从真相源重建 INDEX | 默认写 `INDEX.md` |
 | `rebuild_index.py` | 内部执行器 | INDEX 重建核心实现 | 同上 |
@@ -1083,6 +1083,7 @@ bin/browse.sh 8765
   无论是否开启口令，服务仍只绑定本机。
 - 设置页可以调整浏览器显示偏好、Viewer 访问保护、Dreaming 开关与运行偏好，以及 Source Profile 的定期摄取设置。
 - 按 `Ctrl-C` 停止并清理临时目录。
+- 启动时终端显示访问地址和服务日志路径。日常请求写入 `${XDG_STATE_HOME:-~/.local/state}/byteworker/viewer/viewer-<端口>.log`，服务端故障也会在终端提示。每个端口的日志按 2 MiB 轮转，保留最近 3 个备份。
 
 ### `check-deps.sh`
 

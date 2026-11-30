@@ -10,10 +10,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import re
 import sys
+import traceback
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -40,6 +44,27 @@ from support_feedback import generate  # noqa: E402
 
 
 MAX_BODY_BYTES = 128 * 1024
+LOG = logging.getLogger("byteworker.viewer")
+
+
+def log_path(kb: Path, port: int) -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state").expanduser()
+    directory = (state / "byteworker" / "viewer").resolve()
+    if directory.is_relative_to(kb) or directory.is_relative_to(ROOT):
+        raise ValueError("Viewer 日志目录必须位于仓库和知识库之外。")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory / f"viewer-{port}.log"
+
+
+class ViewerServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address) -> None:
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            LOG.info("客户端连接中断 (%s)", type(error).__name__)
+            return
+        # Exception text can contain private paths or a raw request URL.
+        frame = traceback.extract_tb(error.__traceback__)[-1]
+        LOG.error("请求处理失败 (%s, %s:%d)", type(error).__name__, Path(frame.filename).name, frame.lineno)
 
 
 class ViewerHandler(SimpleHTTPRequestHandler):
@@ -47,9 +72,32 @@ class ViewerHandler(SimpleHTTPRequestHandler):
     api_token: str
     auth_required: bool
 
+    def log_request(self, code="-", size="-") -> None:
+        # Only persist known route labels, never query strings, KB names or raw request lines.
+        path = getattr(self, "path", "").partition("?")[0]
+        if path in {"/api/dashboard", "/api/settings", "/api/dreaming/diagnose", "/api/dreaming/feedback", "/favicon.ico"}:
+            route = path
+        elif path == "/api/dreaming/runs" or path.startswith("/api/dreaming/runs/"):
+            route = "/api/dreaming/runs"
+        elif path.startswith("/app/"):
+            route = "/app/"
+        elif path.startswith("/kb/"):
+            route = "/kb/"
+        else:
+            route = "unknown"
+        method = self.command if self.command in {"GET", "HEAD", "PATCH", "POST"} else "other"
+        # The base handler also uses 501 and 505 for unsupported client requests.
+        level = logging.ERROR if isinstance(code, int) and code >= 500 and code not in {501, 505} else logging.INFO
+        LOG.log(level, "%s %s HTTP %s", method, route, code)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # send_error already records the status through log_request.
+        if format != "code %d, message %s":
+            LOG.info("HTTP 连接事件")
+
     def end_headers(self) -> None:
         # Keep the boot page and its application scripts on the same revision.
-        if urlsplit(self.path).path in {"/app/index.html", "/app/index-parser.js", "/app/settings-save.js"}:
+        if getattr(self, "path", "").partition("?")[0] in {"/app/index.html", "/app/index-parser.js", "/app/settings-save.js"}:
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
@@ -393,13 +441,33 @@ def main(argv: list[str] | None = None) -> int:
             **handler_kwargs,
         )
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), factory)
     try:
-        server.serve_forever()
+        path = log_path(kb, args.port)
+        file_log = RotatingFileHandler(path, maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"无法打开 Viewer 日志：{exc}") from exc
+    file_log.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    console = logging.StreamHandler()
+    console.setLevel(logging.ERROR)
+    console.setFormatter(logging.Formatter("Viewer 错误：%(message)s"))
+    LOG.setLevel(logging.INFO)
+    LOG.propagate = False
+    LOG.addHandler(file_log)
+    LOG.addHandler(console)
+    try:
+        with ViewerServer(("127.0.0.1", args.port), factory) as server:
+            LOG.info("Viewer 启动，端口 %d", args.port)
+            print(f"服务日志 → {path}（Ctrl-C 停止）", flush=True)
+            server.serve_forever()
     except KeyboardInterrupt:
-        return 0
+        LOG.info("Viewer 已停止")
+    except OSError as exc:
+        LOG.error("端口 %d 的服务无法运行：%s", args.port, exc)
+        return 1
     finally:
-        server.server_close()
+        LOG.removeHandler(console)
+        LOG.removeHandler(file_log)
+        file_log.close()
     return 0
 
 

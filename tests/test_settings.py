@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -416,8 +417,10 @@ class ViewerSettingsApiTests(unittest.TestCase):
                     token,
                 ],
                 cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                env=dict(os.environ, XDG_STATE_HOME=str(root / "local-state")),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
             )
             try:
                 url = f"http://127.0.0.1:{port}/api/settings"
@@ -473,13 +476,25 @@ class ViewerSettingsApiTests(unittest.TestCase):
                     "gpt-5.5",
                     updated["dreaming"]["harness_preferences"]["model"],
                 )
+                (kb / "context.md").write_bytes(bytes([0xff]))
+                with self.assertRaises(urllib.error.HTTPError) as failed:
+                    self.request_json(url + "?api_token=" + token)
+                self.assertEqual(500, failed.exception.code)
             finally:
                 process.terminate()
                 try:
-                    process.wait(timeout=5)
+                    stdout, stderr = process.communicate(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    process.wait(timeout=5)
+                    stdout, stderr = process.communicate(timeout=5)
+            log_path = root / "local-state" / "byteworker" / "viewer" / f"viewer-{port}.log"
+            self.assertIn(str(log_path), stdout)
+            self.assertEqual(1, len(stdout.splitlines()))
+            self.assertEqual(["Viewer 错误：GET /api/settings HTTP 500"], stderr.splitlines())
+            log = log_path.read_text(encoding="utf-8")
+            for status in (200, 403, 500):
+                self.assertIn(f"GET /api/settings HTTP {status}", log)
+            self.assertNotIn(token, log)
 
     def test_viewer_settings_api_can_run_without_access_token(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
