@@ -254,6 +254,8 @@ checkpoint 和 Finding history；报告 job 不能再次独立执行完整 routi
 只补偿一个过期 lease、近期 gap、失败 receipt 或 delivery outbox。IM 缺口使用租约的
 `im_recovery.window`，最多取最近 14 天内最新的一个窗口。`expired_windows` 统计含超龄部分的缺口，
 旧缺口留作记录。没有待补偿项时成功 no-op。补跑仅结清实际覆盖的范围，已有采集进度取较晚值。
+摘要恢复先调用 `dreaming report delivery-check`，只选择 retryable_outbox_ids 中的条目；
+99992361 的 blocked 项等待确认收件人并单独修正，不重复发送，也不挡住其它恢复项。
 
 ### `maintenance`
 

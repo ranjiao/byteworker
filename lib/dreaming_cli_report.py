@@ -9,8 +9,12 @@ from dreaming_daily import publish_due_daily
 from dreaming_delivery_lark import deliver_lark_bot_summary
 from dreaming_report_bundle import load_report_document, render_report_bundle
 from dreaming_report_completion import complete_report_run
-from dreaming_reports import complete_delivery, enqueue_delivery, prepare_report_packet
+from dreaming_reports import (
+    check_delivery_recovery, complete_delivery, enqueue_delivery,
+    prepare_report_packet, repair_delivery_recipient,
+)
 from dreaming_scheduler import start_manual_report
+from lark_recipient import resolve_lark_recipient
 
 
 def register_commands(sub: argparse._SubParsersAction) -> None:
@@ -67,6 +71,17 @@ def register_commands(sub: argparse._SubParsersAction) -> None:
     deliver.add_argument("--kb", required=True, type=Path)
     deliver.add_argument("--outbox-id", required=True)
     deliver.set_defaults(_handler=lambda args, kb, root: deliver_lark_bot_summary(kb, outbox_id=args.outbox_id))
+    recovery = report_sub.add_parser("delivery-check", help="List retryable and recipient-blocked summaries")
+    recovery.add_argument("--kb", required=True, type=Path)
+    recovery.set_defaults(_handler=lambda args, kb, root: check_delivery_recovery(kb))
+    repair = report_sub.add_parser("repair-recipient", help="Repair one pending Lark summary recipient")
+    repair.add_argument("--kb", required=True, type=Path)
+    repair.add_argument("--outbox-id", required=True)
+    repair.add_argument("--recipient", required=True)
+    repair.set_defaults(_handler=lambda args, kb, root: repair_delivery_recipient(
+        kb, outbox_id=args.outbox_id,
+        recipient_id=resolve_lark_recipient(args.recipient)["recipient_id"],
+    ))
     delivered = report_sub.add_parser("delivery-complete", help="Acknowledge host delivery")
     delivered.add_argument("--kb", required=True, type=Path)
     delivered.add_argument("--outbox-id", required=True)

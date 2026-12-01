@@ -459,6 +459,13 @@ source checkpoint。自动日报允许带覆盖缺口出报。全量完成才允
 飞书摘要收件人同样遵守配置层与运行层分离：用户可输入日常字母用户名，`lark_recipient.py`
 在配置时通过 user 身份通讯录唯一解析为 open_id；state 同时保存展示 key 与 open_id。报告完成和
 投递阶段只消费已复验的 open_id，不查询通讯录，也不在歧义时选择第一条。
+全局 configure 只影响后续入队；已有 pending 飞书摘要通过 report repair-recipient 按 outbox ID
+单独修正，复用同一用户名解析器，不猜当前登录用户。domain outbox writer 使用现有状态锁，保留
+原 ID、归档与回执语义。发送 adapter 从读取收件人、最长 60 秒的外部发送到成功回执或失败码保存
+始终持有同一状态锁，修正与并发发送不能穿插；回执函数提供供该事务使用的 unlocked 入口。
+adapter 将 99992361 映射为固定 recipient-app-mismatch 错误，只保存数值 provider code，不保存
+provider 原文。条目仍为 pending，收件人改变前不再调用 provider。delivery-check 只读分离
+retryable IDs 与需修正项，恢复 runner 跳过后者继续其它项。修正为同一 ID 不解除阻断。
 
 宿主差异由 Agent/harness 层处理，scheduler 接收通用租约和任务登记。Trae 的 `trae_schedule`
 按需路由在交互层生成调用同一 runner 的任务 prompt。用户要求创建时，Agent 可调用当前会话的
@@ -1252,10 +1259,10 @@ HEAD/INDEX/工作区核验，不把 raw、provenance、候选、节点正文或�
 | `lib/dreaming_digest_scan.py` | 通过公开 source 与 Digest facade 有界并发复查已登记来源，直接登记空窗口和无变化，隔离单源失败 | 通过既有 flow、run log 和批次 owner 写入 |
 | `lib/dreaming_action_policy.py` | 有限 action kind、Finding/evidence/coverage、确认与 report/archive/alert grant 门禁 | 否 |
 | `lib/dreaming_action_ledger.py` | planned/confirm/claimed/committed/cancelled/reconcile、lease epoch fencing、下游 receipt 对账 | 私密 action state 与 v2 索引 |
-| `lib/dreaming_reports.py` | morning/daily/weekly 窗口、coverage dependency、私密 packet、owner readiness 与 delivery outbox | 私密 report packet、dependency、outbox |
+| `lib/dreaming_reports.py` | morning/daily/weekly 窗口、coverage dependency、私密 packet、owner readiness、delivery outbox 的收件人修正与恢复分类 | 私密 report packet、dependency、outbox |
 | `lib/dreaming_report_bundle.py` | 校验单一结构化报告并确定性渲染 summary、内部 Markdown、自包含 HTML、归档快照和宿主无关 manifest | `state/dreaming/reports/<kind>-<period>/artifacts/` 私密产物；`reports/<kind>/<period>.md` |
 | `lib/dreaming_report_completion.py` | 报告 job 的唯一成功出口：渲染产物、写 run artifact、完成 lease，并按 `report_delivery` 自动入队/投递 | 更新 run 状态和 outbox；不吞掉本地产物 |
-| `lib/dreaming_delivery_lark.py` | 读取已渲染摘要，格式化为标题 + 项目符号 + 报告路径的飞书文本消息，通过应用机器人 adapter 投递，并以真实 `message_id` 完成 outbox | 仅更新 delivery receipt |
+| `lib/dreaming_delivery_lark.py` | 在状态锁内读取收件人并发送已渲染摘要，以真实 `message_id` 完成 outbox；99992361 保存固定原因并停止该条目重试 | 仅更新 delivery receipt 与数值失败码 |
 | `lib/report_owner.py` | legacy/Dreaming owner migration 的共同 advisory lock | 仅 `state/report-owner.lock` |
 | `lib/dreaming_evaluation.py` | KB/仓库外 Golden/legacy/Dreaming ID 对比、分层 recall 与两周门槛 | 私有评估目录 metrics/history |
 
@@ -1421,7 +1428,8 @@ Dreaming 报告核心生成本地 summary、Markdown、HTML、manifest 和 `repo
 私有 Markdown 版本和待发布凭证先落盘，再原子替换用户归档。中断后重放发布凭证。
 事故与补充版本按周期记录。基础版的发布凭证只确认 Markdown 到点可读。
 同一期正式报告保留调度资格，由报告完成入口生成 HTML。已启用投递时，成功收尾和摘要入队
-共用一次状态写入，随后在锁外发送。投递失败可以用原 outbox id 重试。
+共用一次状态写入，随后在独立状态锁事务内发送并保存回执。普通投递失败可以用原 outbox id
+重试；99992361 需先确认收件人并按原 ID 修正，恢复检查跳过该项。
 手动补报由 `dreaming report start` 经 scheduler 领取指定日报或周报周期，不修改时间安排。
 用户逐项明确接受的定期来源缺口与说明保存在私有 lease；reports 层只对这些缺口提供 partial
 packet，不推进来源 checkpoint，不放行消息缺口或非法 Profile。completion 强制披露限制；

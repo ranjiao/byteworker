@@ -260,7 +260,10 @@ Digest 反馈不新增 KB 文件。邮件使用宿主环境的 `BYTEWORKER_FEEDB
 技术事件只允许时间、阶段、状态、固定错误码、耗时、固定任务名和运行编号。scope 不导出。
 导出 `byteworker-support-feedback/v1` 沿用两份 ZIP 条目，亦可接受 Dreaming `DR-<uuid>`。
 Dreaming heartbeat 可选 `digest_run_id` 显式关联子运行，outbox 可选 `last_error_code`、
-`last_attempt_at` 区分待投递与已失败待重试，旧自动报告租约/回执可选 `trace_id`。
+`last_attempt_at` 区分待投递与已失败待重试，可选 `last_provider_error_code` 仅保存数值错误码。
+99992361 或 `DREAMING_DELIVERY_RECIPIENT_APP_MISMATCH` 表示 pending 条目须修正收件人，
+恢复检查分离该条目；改变收件人后清除两类错误码，同一 ID 修正不解除阻断。
+旧自动报告租约/回执可选 `trace_id`。
 所有字段均向后兼容，诊断读取旧状态不做持久化迁移。
 
 `state/digest/flows/<run_id>/state.json` 使用 `byteworker-digest-flow/v1`，只保存 source type、source
@@ -671,7 +674,7 @@ reports/<kind>/<period>.md
   manifest 回显摘要，并自行选择直接预览 HTML
   或返回本地文件链接。
 - `report complete` 在完成 lease 时写入 `artifact_path=reports/<kind>/<period>.md`，并在同一次
-  状态保存中登记已配置的投递。归档重跑保留“手动补充 / 备注”。锁外发送后按回执更新 outbox 的
+  状态保存中登记已配置的投递。归档重跑保留“手动补充 / 备注”。随后在独立状态锁事务内发送并按回执更新 outbox 的
   pending/delivered/skipped 状态。
 - 显式补报 lease 及完成回执可附加 `manual_report`，含 `accepted_source_gaps`（逐项来源键）、
   `gap_note`（用户授权的限制说明）与 `deliver`（默认 false）。缺口说明加入正式报告
@@ -679,6 +682,8 @@ reports/<kind>/<period>.md
 - outbox 每项保存 `channel/artifact/recipient_id`。飞书通道只接受 summary 和明确的用户 open ID，
   使用 outbox id 作为幂等键；仅应用机器人返回真实 `message_id` 后标记 delivered。投递失败保持
   pending。晨报到本地 12:00 后再次投递时转为 skipped，reason 为 morning_cutoff，保留已有归档。
+  按 ID 修正只允许 pending 的 lark_bot/summary，不更新全局配置、不重建条目或生成新幂等键。
+  发送、失败码保存、成功回执和收件人修正使用同一状态锁，避免并发读到旧收件人或重复发送。
 - legacy owner 迁移先由 `report-automation release-owner` 保存 schedule/task/history snapshot 并
   禁用旧状态，再由 Dreaming 写 `report_owner.owner=dreaming` 和 migration epoch。回滚顺序相反：
   先关闭 Dreaming report jobs，宿主恢复旧任务后再 `restore-owner`。

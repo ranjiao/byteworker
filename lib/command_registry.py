@@ -302,6 +302,8 @@ LEAF_METADATA = {
     ("dreaming", "report", "complete"): {"side_effect": "mixed", "docs": "references/dreaming-reports.md"},
     ("dreaming", "report", "enqueue-delivery"): {"visibility": "advanced", "side_effect": "state-write", "docs": "references/dreaming-reports.md"},
     ("dreaming", "report", "deliver"): {"visibility": "advanced", "side_effect": "external", "docs": "references/dreaming-reports.md"},
+    ("dreaming", "report", "delivery-check"): {"visibility": "advanced", "side_effect": "none", "docs": "references/dreaming-reports.md"},
+    ("dreaming", "report", "repair-recipient"): {"visibility": "advanced", "side_effect": "state-write", "docs": "references/dreaming-reports.md"},
     ("dreaming", "report", "delivery-complete"): {"visibility": "advanced", "side_effect": "state-write", "docs": "references/dreaming-reports.md"},
 }
 

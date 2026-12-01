@@ -27,7 +27,7 @@
 `publish-due --supplement` 根据后续验收结果更新最近 14 天由该入口发布的日报，保留手动备注和历史版本。
 若报告正文已由用户或其它报告流程另行编辑，自动补充保留该正文。正式日报归档时保留手动备注，并生成摘要和 HTML。
 只有正式完成才清除自动正式报告待办。旧版基础发布提前清除的待办可按基础回执恢复。
-启用飞书摘要时，正式成功回执与待投递条目一起写入状态。机器人随后在锁外发送。
+启用飞书摘要时，正式成功回执与待投递条目一起写入状态。机器人随后在独立状态锁事务内发送并保存回执。
 中断或失败后可用原 outbox ID 重试，沿用同一投递幂等键。
 
 报告 lease 到手后：
@@ -98,6 +98,25 @@ HTML 禁止宿主私有 API 和外部脚本、样式、字体、图片或网络�
 已确认收件人后，可用 `dreaming configure --kb <KB> --lark-delivery-enabled true --lark-recipient <用户名或open_id>`
 保存配置。`--lark-recipient-id` 是兼容别名。已入队但投递失败时，维护者可用
 `dreaming report deliver --kb <KB> --outbox-id <ID>` 重试原条目。`report enqueue-delivery` 属底层维护入口。
+
+恢复前运行 `dreaming report delivery-check --kb "<KB>"`。仅从 `retryable_outbox_ids`
+选择条目；`blocked` 中 99992361 的提示为「请在发送机器人的飞书应用下重新解析收件人」。
+这类条目保持 pending，修正前重复 deliver 不调用飞书；继续检查其它待投项，不以它阻断队列。
+核对宿主实际工作目录下 lark-cli 的配置与 app_id，再用已确认的收件人用户名解析；只有旧 open_id
+而无法可靠确认身份时先向用户询问用户名，不默认当前登录账号，也不在后台自动修正。
+使用现有 `dreaming configure --kb "<KB>" --lark-recipient "<username>"` 更新未来投递。
+configure 不修改已入队条目。修正原 pending 飞书摘要使用：
+
+```bash
+bin/byteworker dreaming report repair-recipient --kb "<KB>" \
+  --outbox-id "<ID>" --recipient "<username>"
+bin/byteworker dreaming report deliver --kb "<KB>" --outbox-id "<ID>"
+```
+
+修正支持同应用已核验的 open_id；只改指定条目的收件人，保留原 ID、归档和幂等键，不重生成报告。
+发送到回执保存共用现有状态锁，维护操作等待正在进行的投递完成；已 delivered/skipped 条目拒绝修正。
+相同 ID 不解除 99992361 阻断；改变 ID 后才清除错误码。用户仅要求补投一期时只补投该原条目一次，
+用 provider message_id 和本地 delivered 核验；仍被拒绝时保留 pending 并报告实际 provider_code。
 
 ## Owner Migration
 

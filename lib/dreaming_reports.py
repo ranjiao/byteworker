@@ -26,6 +26,65 @@ from dreaming_digest import routine_inventory, source_covers_window
 MORNING_CUTOFF = time(12)
 REPORT_KINDS = {"morning", "daily", "weekly"}
 WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
+RECIPIENT_APP_MISMATCH = "DREAMING_DELIVERY_RECIPIENT_APP_MISMATCH"
+RECIPIENT_APP_HINT = "请在发送机器人的飞书应用下重新解析收件人"
+
+
+def delivery_needs_recipient_repair(item: Mapping[str, Any]) -> bool:
+    return (
+        item.get("last_error_code") == RECIPIENT_APP_MISMATCH
+        or str(item.get("last_provider_error_code", "")) == "99992361"
+    )
+
+
+def check_delivery_recovery(kb: Path, *, now: datetime | None = None) -> dict[str, Any]:
+    """Separate retryable summaries from entries requiring identity repair."""
+    with state_lock(kb):
+        state = load_state_unlocked(kb, now or _now())
+        retryable, blocked = [], []
+        for outbox_id, item in state.get("outbox", {}).items():
+            if not isinstance(item, Mapping) or (
+                item.get("status"), item.get("channel"), item.get("artifact")
+            ) != ("pending", "lark_bot", "summary"):
+                continue
+            if delivery_needs_recipient_repair(item):
+                blocked.append({
+                    "outbox_id": outbox_id, "code": RECIPIENT_APP_MISMATCH,
+                    "provider_code": 99992361, "hint": RECIPIENT_APP_HINT,
+                })
+            else:
+                retryable.append(outbox_id)
+    return {"retryable_outbox_ids": retryable, "blocked": blocked}
+
+
+def repair_delivery_recipient(
+    kb: Path, *, outbox_id: str, recipient_id: str, now: datetime | None = None,
+) -> dict[str, Any]:
+    """Repair one pending summary, retaining its receipt and idempotency key."""
+    current = now or _now()
+    recipient_id = recipient_id.strip()
+    if not recipient_id.startswith("ou_"):
+        raise DreamingError("DREAMING_DELIVERY_INVALID", "收件人必须是有效 open_id。")
+    with state_lock(kb):
+        state = load_state_unlocked(kb, current)
+        item = state.get("outbox", {}).get(outbox_id)
+        if not isinstance(item, dict):
+            raise DreamingError("DREAMING_DELIVERY_NOT_FOUND", "outbox 不存在。")
+        if (item.get("status"), item.get("channel"), item.get("artifact")) != (
+            "pending", "lark_bot", "summary",
+        ):
+            raise DreamingError("DREAMING_DELIVERY_INVALID", "只能修正 pending 飞书摘要。")
+        changed = item.get("recipient_id") != recipient_id
+        if changed:
+            item["recipient_id"] = recipient_id
+            item.pop("last_error_code", None)
+            item.pop("last_provider_error_code", None)
+            state["updated_at"] = utc_iso(current)
+            save_state_unlocked(kb, state)
+        return {
+            "outbox_id": outbox_id, "status": "pending", "changed": changed,
+            "recipient_repair_required": delivery_needs_recipient_repair(item),
+        }
 
 
 def _now() -> datetime:
@@ -539,18 +598,33 @@ def complete_delivery(
         raise DreamingError("DREAMING_DELIVERY_INVALID", "delivery_id 不能为空。")
     with state_lock(kb):
         state = load_state_unlocked(kb, current)
-        item = state.setdefault("outbox", {}).get(outbox_id)
-        if not isinstance(item, dict):
-            raise DreamingError("DREAMING_DELIVERY_NOT_FOUND", "outbox 不存在。")
-        if item.get("channel") != channel:
-            raise DreamingError("DREAMING_DELIVERY_INVALID", "投递回执与 outbox 渠道不一致。")
-        if item.get("status") == "delivered":
-            if item.get("delivery_id") != delivery_id.strip():
-                raise DreamingError("DREAMING_DELIVERY_INVALID", "该投递已有不同的回执。")
-            return {"outbox_id": outbox_id, "status": "delivered"}
-        item["status"] = "delivered"
-        item["delivery_id"] = delivery_id.strip()
-        item["delivered_at"] = utc_iso(current)
-        state["updated_at"] = utc_iso(current)
-        save_state_unlocked(kb, state)
+        item = state.get("outbox", {}).get(outbox_id)
+        already_delivered = isinstance(item, dict) and item.get("status") == "delivered"
+        result = complete_delivery_unlocked(
+            state, outbox_id=outbox_id, delivery_id=delivery_id, channel=channel, now=current,
+        )
+        if not already_delivered:
+            save_state_unlocked(kb, state)
+    return result
+
+
+def complete_delivery_unlocked(
+    state: dict[str, Any], *, outbox_id: str, delivery_id: str, channel: str, now: datetime,
+) -> dict[str, Any]:
+    """Record the receipt within the caller's existing state transaction."""
+    if not delivery_id.strip():
+        raise DreamingError("DREAMING_DELIVERY_INVALID", "delivery_id 不能为空。")
+    item = state.setdefault("outbox", {}).get(outbox_id)
+    if not isinstance(item, dict):
+        raise DreamingError("DREAMING_DELIVERY_NOT_FOUND", "outbox 不存在。")
+    if item.get("channel") != channel:
+        raise DreamingError("DREAMING_DELIVERY_INVALID", "投递回执与 outbox 渠道不一致。")
+    if item.get("status") == "delivered":
+        if item.get("delivery_id") != delivery_id.strip():
+            raise DreamingError("DREAMING_DELIVERY_INVALID", "该投递已有不同的回执。")
+        return {"outbox_id": outbox_id, "status": "delivered"}
+    item["status"] = "delivered"
+    item["delivery_id"] = delivery_id.strip()
+    item["delivered_at"] = utc_iso(now)
+    state["updated_at"] = utc_iso(now)
     return {"outbox_id": outbox_id, "status": "delivered"}

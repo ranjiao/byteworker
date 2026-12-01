@@ -18,6 +18,12 @@ def imports(relative):
 
 
 class ArchitectureContractTests(unittest.TestCase):
+    def test_delivery_repairs_keep_lookup_in_cli_and_receipts_in_domain(self):
+        self.assertIn("lark_recipient", imports("lib/dreaming_cli_report.py"))
+        self.assertNotIn("lark_recipient", imports("lib/dreaming_delivery_lark.py"))
+        self.assertNotIn("lark_recipient", imports("lib/dreaming_reports.py"))
+        self.assertIn("dreaming_reports", imports("lib/dreaming_delivery_lark.py"))
+
     def test_existing_workflows_do_not_depend_on_dreaming_scheduler(self):
         for module in ("digest_txn", "kb_query", "session_preflight", "report_automation"):
             with self.subTest(module=module):
