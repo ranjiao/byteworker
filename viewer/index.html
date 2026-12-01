@@ -1627,7 +1627,7 @@ html[data-density="spacious"] .sx-todo          { padding: 12px 0; }
 
 <script src="vendor/markdown-it.min.js"></script>
 <script src="index-parser.js?v=2"></script>
-<script src="settings-save.js"></script>
+<script src="settings-save.js?v=2"></script>
 <script>
 'use strict';
 
@@ -2505,11 +2505,17 @@ async function renderReaderNode(id) {
 // the browser does not incorrectly resolve them to /raw_data/x.md.
 function kbArchiveHref(href) {
   const value = String(href || '').trim();
-  if (!value || /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(value)) return '';
-  if (/^(?:\.\.\/)?kb\//i.test(value)) return value.startsWith('../') ? value : '../' + value;
-  const match = value.match(/^(?:(?:\.\.\/|\.\/|\/)*)(raw_data|knowledge|provenance|journal|reports)(\/[^?#]*)?([?#].*)?$/i);
-  if (!match) return '';
-  return KB + match[1] + (match[2] || '') + (match[3] || '');
+  if (!value || value.startsWith('#')) return '';
+  let path = value;
+  if (/^kb\//i.test(value)) path = '../' + value;
+  else if (!value.startsWith('//')) {
+    path = value.replace(/^(?:\.\.\/|\.\/|\/)*(?=(?:raw_data|knowledge|provenance|journal|reports)(?:\/|[?#]|$))/i, KB);
+  }
+  let url;
+  try { url = new URL(path, location.href); } catch { return ''; }
+  if (url.origin !== location.origin || !url.pathname.startsWith('/kb/')) return '';
+  if (API_TOKEN) url.searchParams.set('api_token', API_TOKEN);
+  return url.href;
 }
 
 function normalizeKbArchiveLinks(root) {
@@ -3335,26 +3341,35 @@ function renderDigestSettings() {
   const pending = renderAppSettingsState();
   if (pending) return pending;
   const sources = state.appSettings.sources || [];
-  const sourceRows = sources.length ? sources.map(source => `
-      <div class="settings-source" data-source-uid="${esc(source.source_uid)}">
-        <div>
-          <div class="settings-source-title">${esc(source.title)}</div>
-          <div class="settings-source-meta">${esc(source.source_label)} · ${esc(source.profile_path)}</div>
-        </div>
-        <div class="settings-control-row">
-          <label class="settings-check"><input id="settings-source-enabled-${esc(source.source_uid)}" type="checkbox" data-source-enabled ${source.routine?.enabled ? 'checked' : ''}>定期读取</label>
-          <select id="settings-source-cadence-${esc(source.source_uid)}" class="settings-select" data-source-cadence>
-            ${['', 'daily', 'weekly', 'monthly'].map(v => `<option value="${v}" ${source.routine?.cadence === v ? 'selected' : ''}>${v === 'daily' ? '每天' : v === 'weekly' ? '每周' : v === 'monthly' ? '每月' : '不设置'}</option>`).join('')}
-          </select>
-        </div>
+  const scheduled = sources.filter(source => source.routine.enabled);
+  const available = sources.filter(source => !source.routine.enabled);
+  const sourceRow = source => {
+    const enabled = source.routine.enabled;
+    return `<div class="settings-source" data-source-uid="${esc(source.source_uid)}" data-source-enabled="${enabled}">
+      <div>
+        <div class="settings-source-title">${esc(source.title)}</div>
+        <div class="settings-source-meta">${esc(source.source_label)} · ${esc(source.profile_path)}</div>
       </div>
-    `).join('') : '<div class="settings-muted">暂无已注册来源配置。</div>';
+      <div class="settings-control-row">
+        ${enabled ? `<select id="settings-source-cadence-${esc(source.source_uid)}" class="settings-select" data-source-cadence aria-label="${esc(source.title)}的读取频率">
+          ${[['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']].map(([value, label]) =>
+            `<option value="${value}" ${source.routine.cadence === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>` : ''}
+        <button type="button" class="settings-secondary" data-schedule-source="${!enabled}"
+          aria-label="${enabled ? '移除' : '按天添加'}定期来源：${esc(source.title)}">${enabled ? '移除' : '按天添加'}</button>
+      </div>
+    </div>`;
+  };
   return `
     <div class="settings-section">
-      <div class="settings-section-h">${icon('clock', 13)}<span>Digest 设置</span><span class="hint">${sources.length} 个来源</span></div>
-      <div class="settings-section-note">设置已注册来源是否定期读取，以及每天、每周或每月的读取频率。这里只保存读取计划，不保存凭据或正文。</div>
-      <div class="settings-form"><div class="settings-source-list">${sourceRows}</div></div>
+      <div class="settings-section-h">${icon('clock', 13)}<span>定期 Digest 来源</span><span class="hint">${scheduled.length} 个来源</span></div>
+      <div class="settings-section-note">移除后停止定期读取，已有归档保留。</div>
+      <div class="settings-form"><div class="settings-source-list">${scheduled.map(sourceRow).join('') || '<div class="settings-muted">暂无定期来源。</div>'}</div></div>
     </div>
+    ${available.length ? `<details class="settings-section" id="settings-available-sources">
+      <summary class="settings-section-h">可添加的来源（${available.length}）</summary>
+      <div class="settings-source-list">${available.map(sourceRow).join('')}</div>
+    </details>` : ''}
     ${renderSystemActions()}`;
 }
 function renderDreamingSettings() {
@@ -3508,6 +3523,12 @@ function bindSettingsBodyEvents() {
     button.addEventListener('click', () => setSetting(button.dataset.set, button.dataset.val));
   });
   document.getElementById('settings-system-reload')?.addEventListener('click', loadSystemSettings);
+  D.settingsPortal.querySelectorAll('[data-schedule-source]').forEach(button => {
+    button.addEventListener('click', () => {
+      button.closest('[data-source-uid]').dataset.sourceEnabled = button.dataset.scheduleSource;
+      scheduleSystemSettingsSave();
+    });
+  });
   document.getElementById('settings-process-kind')?.addEventListener('change', updateProcessScheduleFields);
   D.settingsPortal.querySelectorAll(
     '.settings-body input:not([type="button"]):not([type="submit"]), .settings-body select, .settings-body textarea'
@@ -3540,10 +3561,12 @@ function updateSettingsDialog(keepPosition = false) {
     const focusId = keepPosition && body.contains(focused) ? focused.id : '';
     const selection = focusId && focused.selectionStart != null
       ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
-    const advancedOpen = keepPosition && body.querySelector('#settings-dreaming-advanced')?.open;
+    const openDetails = keepPosition ? [...body.querySelectorAll('details[open][id]')].map(el => el.id) : [];
     body.innerHTML = renderSettingsBody();
-    const advanced = body.querySelector('#settings-dreaming-advanced');
-    if (advanced && advancedOpen) advanced.open = true;
+    for (const id of openDetails) {
+      const details = document.getElementById(id);
+      if (details) details.open = true;
+    }
     const nextFocus = focusId && document.getElementById(focusId);
     if (nextFocus) {
       nextFocus.focus({ preventScroll: true });

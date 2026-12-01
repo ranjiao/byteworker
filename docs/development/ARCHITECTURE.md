@@ -1710,6 +1710,9 @@ Viewer HTTP 服务按监听端口将访问状态和运行错误写入本机状�
 隐藏路径、内部 state/sources/provenance/journal 和越出 app/KB 根的符号链接
 始终拒绝；唯一的 state 静态例外是调试页链接的 reports/<id>/artifacts/report.html，
 同样要求 token 且禁止符号链接改道。前端为 KB 请求及日志页面、报告链接传递 token。
+Viewer 渲染 Markdown 正文时，仅向解析后指向同源 `/kb/` 的归档链接写入当前会话口令，并保留其他查询参数和锚点。
+
+Digest 设置按 Source Profile 的 `routine.enabled` 展示定期清单。移除来源通过设置事务关闭其 routine 并重建 INDEX，保留采集配置、历史归档和重新添加入口。
 
 浏览器的 `viewer/settings-save.js` 收集表单、生成字段差量并串行发送 PATCH。切页和关闭先等待保存；
 失败时允许重试或明确放弃。页面保留渲染和事件绑定，保存控制器通过回调更新界面。

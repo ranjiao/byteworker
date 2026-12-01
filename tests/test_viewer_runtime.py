@@ -47,6 +47,35 @@ class ViewerRuntimeTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual("syntax-ok", completed.stdout)
 
+    def test_archive_links_use_the_current_session_only_for_local_kb_files(self):
+        viewer = VIEWER.read_text(encoding="utf-8")
+        helper = viewer[viewer.index("function kbArchiveHref("):viewer.index("function normalizeKbArchiveLinks(")]
+        completed = self.run_node(
+            """
+            const assert = require('node:assert/strict');
+            const location = new URL('http://localhost:8765/app/index.html?launch=example');
+            const KB = '../kb/';
+            let API_TOKEN = 'example session';
+            """ + helper + """
+            for (const prefix of ['../raw_data/', 'raw_data/', 'kb/raw_data/', '../kb/raw_data/',
+                                  '/kb/raw_data/', location.origin + '/kb/raw_data/']) {
+              const target = new URL(kbArchiveHref(prefix + 'sample.md?lang=zh&api_token=old#section'));
+              assert.equal(target.pathname, '/kb/raw_data/sample.md');
+              assert.equal(target.origin, location.origin);
+              assert.deepEqual(target.searchParams.getAll('api_token'), [API_TOKEN]);
+              assert.equal(target.searchParams.get('lang'), 'zh');
+              assert.equal(target.hash, '#section');
+            }
+            for (const href of ['https://example.org/kb/raw_data/a.md', '//example.org/kb/a.md',
+                                'http://localhost:8766/kb/a.md', '/app/index.html', '#section']) {
+              assert.equal(kbArchiveHref(href), '');
+            }
+            API_TOKEN = '';
+            assert.equal(kbArchiveHref('../raw_data/sample.md'), location.origin + '/kb/raw_data/sample.md');
+            """
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+
     def test_thinking_nodes_are_parsed_routed_and_linkable(self):
         completed = self.run_node(
             textwrap.dedent(

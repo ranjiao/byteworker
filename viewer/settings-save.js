@@ -97,7 +97,7 @@ function createSettingsController({state, D, apiToken, renderSettings, updateSet
     } else if (state.settingsTab === 'digest') {
       patch = {
         sources: Array.from(D.settingsPortal.querySelectorAll('[data-source-uid]')).map(row => {
-          const enabled = row.querySelector('[data-source-enabled]')?.checked || false;
+          const enabled = row.dataset.sourceEnabled === 'true';
           const cadence = row.querySelector('[data-source-cadence]')?.value || '';
           return {
             source_uid: row.dataset.sourceUid,

@@ -141,6 +141,26 @@ const {closeSettings, setSettingsTab, scheduleSystemSettingsSave, collectSetting
   const afterNoop=flushSettings();
   assert.equal(requests.length,11);
   succeed(requests[10]); await afterNoop;
+
+  state.settingsTab='digest';
+  const sourceRow = uid => ({
+    dataset:{sourceUid:uid,sourceEnabled:'true'},
+    querySelector:()=>({value:'weekly'}),
+  });
+  const rows = [sourceRow('example-a'), sourceRow('example-b')];
+  D.settingsPortal.querySelectorAll = () => rows;
+  state.appSettingsBaseline=collectSettingsValues();
+  rows[0].dataset.sourceEnabled='false';
+  scheduleSystemSettingsSave();
+  const removing=flushSettings();
+  assert.deepEqual(requests[11].body, {sources:[{source_uid:'example-a',routine:{enabled:false,cadence:''}}]});
+  succeed(requests[11]); await removing;
+  rows[0].dataset.sourceEnabled='true';
+  rows[0].querySelector = () => null;
+  scheduleSystemSettingsSave();
+  const adding=flushSettings();
+  assert.deepEqual(requests[12].body, {sources:[{source_uid:'example-a',routine:{enabled:true,cadence:'daily'}}]});
+  succeed(requests[12]); await adding;
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True)

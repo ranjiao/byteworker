@@ -104,7 +104,7 @@ class ViewerAccessTests(unittest.TestCase):
                     with urllib.request.urlopen(base + 'index.html?launch=test', timeout=5) as page:
                         self.assertEqual('no-cache', page.headers['Cache-Control'])
                         html = page.read()
-                    for asset in ('index-parser.js?v=2', 'settings-save.js'):
+                    for asset in ('index-parser.js?v=2', 'settings-save.js?v=2'):
                         with self.subTest(asset=asset):
                             self.assertIn(f'<script src="{asset}"></script>'.encode(), html)
                             with urllib.request.urlopen(base + asset, timeout=5) as script:
