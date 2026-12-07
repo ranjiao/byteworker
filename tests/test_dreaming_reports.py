@@ -428,7 +428,8 @@ class DreamingReportTests(unittest.TestCase):
                     job["enabled"] = name == "weekly"
                 state["grants"]["im"]["mode"] = "monitored"
                 save_state_unlocked(kb, state)
-            self.assertEqual("idle", run_due(kb, owner="host", now=first)["status"])
+            with mock.patch("dreaming_reports.routine_inventory", side_effect=DreamingError("SOURCE_PROFILE_INVALID", "invalid")):
+                self.assertEqual("idle", run_due(kb, owner="host", now=first)["status"])
             second = first + timedelta(days=7)
             self.set_cursor(kb, "im:monitored", second.isoformat(), second)
             for period in ("2026-W01", "2025-W52"):
@@ -439,6 +440,74 @@ class DreamingReportTests(unittest.TestCase):
                 })
                 self.assertTrue((kb / receipt["run"]["artifact_path"]).is_file())
             self.assertEqual("idle", run_due(kb, owner="host", now=second)["status"])
+
+    @mock.patch("dreaming_reports.routine_inventory")
+    def test_auto_weekly_archives_named_source_and_only_unverified_intervals(self, inventory):
+        inventory.return_value = [{
+            "source_key": "synthetic", "source_type": "feishu_chat",
+            "profile_revision": "revision", "label": "示例评审群",
+        }]
+        now = datetime(2026, 8, 10, 2, tzinfo=timezone.utc)
+        period = "2026-W32"
+        checkpoint = {
+            "profile_revision": "revision", "legacy_through": "2026-08-04T16:00:00+00:00",
+            "through": now.isoformat(), "covered_windows": [
+                "2026-08-05T16:00:00+00:00..2026-08-06T16:00:00+00:00",
+                "2026-08-07T16:00:00+00:00..2026-08-10T02:00:00+00:00",
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            kb = self.make_kb(Path(temporary), now - timedelta(days=3))
+            with state_lock(kb):
+                state = load_state_unlocked(kb, now)
+                for name, job in state["jobs"].items():
+                    job["enabled"] = name in {"weekly", "process"}
+                state["jobs"]["weekly"]["blocked_by"] = ["previous-source-gap"]
+                state["source_checkpoints"]["synthetic"] = checkpoint
+                save_state_unlocked(kb, state)
+            first = run_due(kb, owner="host", now=now)["lease"]
+            self.assertEqual("process", first["job"])
+            complete_run(kb, token=first["token"], run_status="partial", error_code="DREAMING_DIGEST_INCOMPLETE", now=now)
+            # The next wake is after backoff: the due digest retry must not starve the weekly.
+            now += timedelta(minutes=10)
+            lease = run_due(kb, owner="host", now=now)["lease"]
+            self.assertEqual(("weekly", period), (lease["job"], lease["period"]))
+            packet = prepare_report_packet(kb, kind="weekly", period=period, now=now)
+            gap, = packet["coverage"]["partial_reasons"]
+            self.assertEqual(("weekly_coverage_gap", "示例评审群"), (gap["kind"], gap["label"]))
+            self.assertEqual(2, len(gap["missing_windows"]))
+            # A monitored message gap appeared after prepare. Completion rechecks coverage.
+            set_im_grant(kb, mode="monitored", persist_finding=False, acknowledge_all_visible=False, now=now)
+            self.set_cursor(kb, "im:monitored", "2026-08-09T14:00:00+00:00", now)
+            document = {**self.report_document(), "kind": "weekly", "period": period,
+                        "coverage": {"status": "covered", "notes": []}}
+            with state_lock(kb):
+                state = load_state_unlocked(kb, now)
+                state["jobs"]["process"]["waiting_for_user"] = "KB_MUTATION_ROLLBACK_ERROR"
+                save_state_unlocked(kb, state)
+            with self.assertRaises(DreamingError) as caught:
+                complete_report_run(kb, token=lease["token"], document=document, now=now)
+            self.assertEqual("DREAMING_REPORT_BLOCKED", caught.exception.code)
+            with state_lock(kb):
+                state = load_state_unlocked(kb, now)
+                state["jobs"]["process"]["waiting_for_user"] = None
+                save_state_unlocked(kb, state)
+            result = complete_report_run(kb, token=lease["token"], document=document, now=now)
+            archive = (kb / result["run"]["artifact_path"]).read_text()
+            manifest = json.loads((kb / result["rendered"]["manifest_path"]).read_text())
+            html = Path(manifest["artifacts"]["html"]["absolute_path"]).read_text()
+            self.assertIn("Coverage:partial", archive)
+            for text in (archive, html):
+                for left, right in (("05", "06"), ("07", "08")):
+                    self.assertIn(
+                        f"示例评审群 缺少 2026-08-{left} 00:00:00+08:00 至 2026-08-{right} 00:00:00+08:00", text,
+                    )
+                self.assertIn("飞书消息（已监控会话） 缺少 2026-08-09 22:00:00+08:00 至 2026-08-10 00:00:00+08:00", text)
+                self.assertIn("示例条目正文", text)
+            with state_lock(kb):
+                state = load_state_unlocked(kb, now)
+            self.assertEqual(checkpoint, state["source_checkpoints"]["synthetic"])
+            self.assertNotIn(period, state["jobs"]["weekly"]["pending_periods"])
 
     def test_daily_packet_keeps_scheduled_cutoff_across_midnight(self):
         with tempfile.TemporaryDirectory() as temporary:

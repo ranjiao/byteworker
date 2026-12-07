@@ -262,17 +262,36 @@ def load_routine_batch(kb: Path, run_id: str) -> dict[str, Any]:
     return value
 
 
-def _covered_until(checkpoint, revision, start):
+def _checkpoint_windows(checkpoint, revision, start):
     if not revision or not isinstance(checkpoint, Mapping) or checkpoint.get("profile_revision") != revision:
-        return None
-    if "covered_windows" not in checkpoint:
-        return parse_time(checkpoint.get("through"))
-    through = parse_time(checkpoint.get("legacy_through"))
-    for window in checkpoint["covered_windows"]:
-        left, right = chat_window(window)
+        return
+    legacy_key = "legacy_through" if "covered_windows" in checkpoint else "through"
+    through = parse_time(checkpoint.get(legacy_key))
+    if through is not None:
+        yield min(start, through), through
+    for window in checkpoint.get("covered_windows", []):
+        yield chat_window(window)
+
+
+def _covered_until(checkpoint, revision, start):
+    through = None
+    for left, right in _checkpoint_windows(checkpoint, revision, start):
         if left <= max(start, through or start):
             through = max(right, through or right)
     return through
+
+
+def source_missing_windows(checkpoint, source, start, end):
+    """Subtract the verified prefix and disjoint chat intervals from the report window."""
+    cursor = start
+    for left, right in _checkpoint_windows(checkpoint, source["profile_revision"], start):
+        if left > cursor:
+            yield cursor, min(left, end)
+        cursor = max(cursor, right)
+        if cursor >= end:
+            return
+    if cursor < end:
+        yield cursor, end
 
 
 def source_covers_window(checkpoint, source, start, end):

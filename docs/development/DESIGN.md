@@ -649,7 +649,7 @@ reports/<kind>/<period>.md
 - 消息游标落后、gap 与窗口重叠或定期来源缺少覆盖时，自动日报将缺口记录为
   `partial_reasons[].kind=daily_coverage_gap`，按现有材料归档并从 `pending_periods` 移除。
   日报租约使用 `report_target` 保存 period、scheduled_at 和 through。报告准备及发布使用同一窗口。
-  晨报和周报保留 `blocked_by` 与独立补采。已有日报补采租约仍使用原窗口。
+  自动周报的 `weekly_coverage_gap` 携带定期来源标识、名称（消息采集缺口使用 lane）和裁剪到本周的 `missing_windows`。每个区间均有 UTC 的 start、end，正式归档按知识库时区逐段写入 `coverage.notes`，保留所有缺口。晨报保留 `blocked_by` 与独立补采。已有日报补采租约仍使用原窗口。
 - 新消息 Finding 按本次引用消息中最晚的发生时间保存 `occurred_at`，报告据此选期；旧记录缺该字段时沿用 updated_at。
 - daily/weekly job 以 `scheduled_through` 记录已枚举周期，`pending_periods` 保存待完成正式报告的周期及计划时间。
   从启用或接管时起枚举，已有正式报告或用户归档的周期跳过，仅发布基础版的日报仍待完成。近期 process 租约新增 `im_window`，

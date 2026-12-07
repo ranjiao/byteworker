@@ -94,13 +94,15 @@ def _optional_text(value: object, field: str, *, maximum: int = 4000) -> str:
     return _text(value, field, maximum=maximum)
 
 
-def _string_list(value: object, field: str, *, maximum: int = 50) -> list[str]:
-    if not isinstance(value, list) or len(value) > maximum:
+def _string_list(value: object, field: str, *, maximum: int | None = 50, item_length: int = 200) -> list[str]:
+    if not isinstance(value, list):
+        raise DreamingError("DREAMING_REPORT_DOCUMENT_INVALID", f"{field} 必须是数组。")
+    if maximum is not None and len(value) > maximum:
         raise DreamingError(
             "DREAMING_REPORT_DOCUMENT_INVALID",
             f"{field} 必须是最多 {maximum} 项的数组。",
         )
-    return [_text(item, f"{field}[]", maximum=200) for item in value]
+    return [_text(item, f"{field}[]", maximum=item_length) for item in value]
 
 
 def validate_report_document(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -253,7 +255,11 @@ def validate_report_document(value: Mapping[str, Any]) -> dict[str, Any]:
         },
         "coverage": {
             "status": coverage_status,
-            "notes": _string_list(coverage.get("notes", []), "coverage.notes"),
+            "notes": _string_list(
+                coverage.get("notes", []), "coverage.notes",
+                maximum=None if kind == "weekly" else 50,
+                item_length=4000 if kind == "weekly" else 200,
+            ),
         },
         "message_summary": summary,
         "sections": normalized_sections,

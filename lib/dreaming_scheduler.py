@@ -1028,8 +1028,7 @@ def _candidate_key(candidate: Mapping[str, Any], now: datetime) -> tuple[Any, ..
     overdue = deadline is not None and deadline <= now
     ready_since = _parse_time(candidate.get("ready_since")) or now
     return (
-        0 if candidate.get("recent_report") else 1,
-        0 if candidate.get("job") == "daily" and candidate.get("recent_report") else 1,
+        {"daily": 0, "morning": 1, "weekly": 2}[candidate["job"]] if candidate.get("recent_report") else 3,
         -1 if candidate.get("prioritize_dependency") or candidate.get("recent_digest") else 0,
         0 if overdue else 1,
         deadline or datetime.max.replace(tzinfo=timezone.utc),
@@ -1262,8 +1261,8 @@ def run_due(
                         blockers = dependency["blockers"]
                         job["blocked_by"] = [item["key"] for item in blockers]
                         dependencies[dependency_key] = dependency
-                        if name == "daily":
-                            # A remaining daily blocker is a damaged source inventory.
+                        if name in {"daily", "weekly"}:
+                            # Remaining failures require repair, not a coverage catch-up.
                             if decisions is not None:
                                 decisions[name] = "blocked_by_dependency"
                             continue
@@ -1281,6 +1280,9 @@ def run_due(
                         continue
                     job["blocked_by"] = []
                     dependencies.pop(dependency_key, None)
+                    if name == "weekly" and jobs["process"].get("consecutive_failures"):
+                        # Repeated source failures must not starve a publishable report.
+                        candidate.update(recent_report=True, historical=False)
                 candidates.append(candidate)
                 if not job.get("ready_since"):
                     job["ready_since"] = candidate["ready_since"]

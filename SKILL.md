@@ -149,6 +149,7 @@ Trae 定时任务加 trae_schedule。排障、停用和迁移见 operations，�
 
 已领取的后台任务按 runner 选 feature：maintenance 只调用 Doctor，process 用 routine_digest，
 morning/daily/weekly 用 report，recovery 用 recovery。由 Dreaming 接管的指定周期补报也用 report，先 start 再 prepare / complete。
+自动日报和周报遇到普通采集缺口时按已核实材料出报。周报在覆盖说明中列出缺失来源和本地起止时间。
 用户明确要单次分析某段 IM 时用 review 的 foreground 入口；复核和评估同样用 review。
 来源、报告或知识动作须依 actions 走授权与回执。IM 授权默认关闭，扩大范围须明确确认。
 飞书摘要恢复先走 report delivery-check；99992361 等待按发送应用重新解析已确认收件人，

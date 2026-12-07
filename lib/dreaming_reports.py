@@ -20,7 +20,7 @@ from dreaming_state import (
     state_lock,
     utc_iso,
 )
-from dreaming_digest import routine_inventory, source_covers_window
+from dreaming_digest import routine_inventory, source_covers_window, source_missing_windows
 
 
 MORNING_CUTOFF = time(12)
@@ -156,6 +156,33 @@ def _overlaps(start: datetime, end: datetime, value: Mapping[str, Any]) -> bool:
     return gap_start is not None and gap_end is not None and gap_start < end and gap_end > start
 
 
+def _window_rows(intervals):
+    return [{"start": utc_iso(left), "end": utc_iso(right)} for left, right in intervals]
+
+
+def _missing_im_windows(state, lane, start, end):
+    cursor = state["cursors"].get(f"im:{lane}")
+    through = parse_time(cursor.get("through")) if isinstance(cursor, Mapping) else None
+    missing = []
+    if through is None or through < end:
+        missing.append((max(start, through or start), end))
+    for gap in state["gaps"].values():
+        if not isinstance(gap, Mapping) or gap.get("lane") != lane:
+            continue
+        for item in gap.get("windows", []):
+            if isinstance(item, Mapping):
+                left, right = parse_time(item.get("start")), parse_time(item.get("end"))
+                if left is not None and right is not None and max(start, left) < min(end, right):
+                    missing.append((max(start, left), min(end, right)))
+    merged = []
+    for left, right in sorted(missing):
+        if merged and left <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+        else:
+            merged.append((left, right))
+    return merged
+
+
 def report_dependency_from_state(
     kb: Path,
     *,
@@ -186,39 +213,15 @@ def report_dependency_from_state(
         lane = "discovery" if im_mode == "all_visible" else "monitored"
         if lane == "discovery":
             partial_reasons.append({"kind": "im_discovery_best_effort"})
-        cursor_key = f"im:{lane}"
-        cursor = state["cursors"].get(cursor_key)
-        through = parse_time(cursor.get("through")) if isinstance(cursor, Mapping) else None
-        if through is None or through < end:
-            blockers.append(
-                {
-                    "kind": "process",
-                    "source": "im",
-                    "lane": lane,
-                    "start": window["start"],
-                    "end": window["end"],
-                    "key": f"process:im:{lane}:{window['start']}..{window['end']}",
-                }
-            )
-        for gap in state["gaps"].values():
-            if not isinstance(gap, Mapping) or gap.get("lane") != lane:
-                continue
-            if any(
-                isinstance(item, Mapping) and _overlaps(start, end, item)
-                for item in gap.get("windows", [])
-            ):
-                blockers.append(
-                    {
-                        "kind": "process",
-                        "source": "im",
-                        "lane": lane,
-                        "start": window["start"],
-                        "end": window["end"],
-                        "key": f"process:im:{lane}:{window['start']}..{window['end']}",
-                    }
-                )
-                break
-    if kind == "daily":
+        missing = _missing_im_windows(state, lane, start, end)
+        if missing:
+            blockers.append({
+                "kind": "process", "source": "im", "lane": lane,
+                "start": window["start"], "end": window["end"],
+                "key": f"process:im:{lane}:{window['start']}..{window['end']}",
+                **({"missing_windows": _window_rows(missing)} if kind == "weekly" else {}),
+            })
+    if kind in {"daily", "weekly"}:
         process_error = state["jobs"]["process"].get("waiting_for_user")
         if process_error in {"DIGEST_TXN_ROLLBACK_FAILED", "KB_MUTATION_ROLLBACK_ERROR"}:
             blockers.append({
@@ -258,6 +261,10 @@ def report_dependency_from_state(
                     "source": "routine_digest",
                     "source_key": source_key,
                     "source_type": source_type,
+                    **({
+                        "label": source.get("label") or source.get("source_uid") or source_key,
+                        "missing_windows": _window_rows(source_missing_windows(checkpoint, source, start, end)),
+                    } if kind == "weekly" else {}),
                     "profile_revision": source["profile_revision"],
                     "start": window["start"],
                     "end": window["end"],
@@ -302,19 +309,19 @@ def report_dependency_for_lease(kb: Path, state: Mapping[str, Any], lease: Mappi
     )
     if lease.get("manual_report"):
         return apply_manual_source_gaps(dependency, lease)
-    if kind == "daily":
-        return allow_daily_coverage_gaps(dependency)
+    if kind in {"daily", "weekly"}:
+        return allow_automatic_coverage_gaps(dependency)
     return dependency
 
 
-def allow_daily_coverage_gaps(dependency: Mapping[str, Any]) -> dict[str, Any]:
-    """A due automatic daily can publish verified material despite coverage gaps."""
+def allow_automatic_coverage_gaps(dependency: Mapping[str, Any]) -> dict[str, Any]:
+    """Disclose ordinary gaps in scheduled daily and weekly reports."""
     blockers, gaps = [], []
     for blocker in dependency["blockers"]:
-        if blocker.get("error_code"):
+        if blocker.get("error_code") or blocker["source"] not in {"im", "routine_digest"}:
             blockers.append(blocker)
         else:
-            gaps.append({**blocker, "kind": "daily_coverage_gap"})
+            gaps.append({**blocker, "kind": dependency["window"]["kind"] + "_coverage_gap"})
     reasons = [*dependency["partial_reasons"], *gaps]
     return {
         **dependency, "blockers": blockers, "partial_reasons": reasons,

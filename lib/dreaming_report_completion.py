@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo
 
 from dreaming_delivery_lark import deliver_lark_bot_summary
 from dreaming_report_bundle import render_report_bundle, validate_report_document
@@ -12,6 +13,21 @@ from dreaming_reports import enqueue_delivery_unlocked
 from dreaming_run_result import RESULT_SCHEMA
 from dreaming_scheduler import complete_run
 from dreaming_state import DreamingError
+
+
+def _weekly_gap_notes(dependency):
+    zone = ZoneInfo(dependency["window"]["timezone"])
+    for reason in dependency["partial_reasons"]:
+        if reason["kind"] != "weekly_coverage_gap":
+            continue
+        if reason["source"] == "im":
+            label = "飞书消息（已监控会话）" if reason["lane"] == "monitored" else "飞书消息（可见会话发现）"
+        else:
+            label = " ".join(reason["label"].split())
+        for interval in reason["missing_windows"]:
+            start = datetime.fromisoformat(interval["start"]).astimezone(zone)
+            end = datetime.fromisoformat(interval["end"]).astimezone(zone)
+            yield f"{label} 缺少 {start.isoformat(sep=' ')} 至 {end.isoformat(sep=' ')} 的材料。"
 
 
 def complete_report_run(
@@ -44,7 +60,10 @@ def complete_report_run(
         if any(item["kind"] == "im_discovery_best_effort" for item in reasons):
             notes.append("全可见会话仅尽力覆盖。")
         notes.extend(dict.fromkeys(item["note"] for item in reasons if item["kind"] == "manual_source_gap"))
-        coverage["notes"] = [*notes, *(note for note in coverage["notes"] if note not in notes)][:50]
+        if normalized["kind"] == "weekly":
+            notes.extend(_weekly_gap_notes(dependency))
+        combined = list(dict.fromkeys([*notes, *coverage["notes"]]))
+        coverage["notes"] = combined if normalized["kind"] == "weekly" else combined[:50]
         normalized["window"] = dependency["window"]
         rendered.update(render_report_bundle(kb, document=normalized))
         return rendered

@@ -294,8 +294,9 @@ def report_candidate_dependency(kb, state, candidate, current):
         kb, state=state, kind=candidate["job"], period=candidate["period"],
         now=current, scheduled_at=parse_time(candidate["deadline_at"]),
     )
+    if candidate["job"] in {"daily", "weekly"}:
+        dependency = dreaming_reports.allow_automatic_coverage_gaps(dependency)
     if candidate["job"] == "daily":
-        dependency = dreaming_reports.allow_daily_coverage_gaps(dependency)
         candidate["report_target"] = {
             "period": candidate["period"],
             "scheduled_at": candidate["deadline_at"],

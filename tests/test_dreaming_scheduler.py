@@ -252,31 +252,19 @@ class DreamingSchedulerTests(unittest.TestCase):
             self.assertNotIn("dependency", due)
             complete_run(kb, token=due["token"], run_status="success", now=wake)
             deadline = wake + timedelta(hours=4)
-            for offset in (30, 60, 239):
-                now = wake + timedelta(minutes=offset)
-                state = json.loads(state_path(kb).read_text())
-                state["grants"]["im"]["mode"] = "all_visible"
-                # Newly known missing evidence inside a pending historical weekly.
-                state["gaps"]["test"] = {"lane": "discovery", "windows": [{
-                    "start": "2026-08-06T03:00:00+00:00", "end": "2026-08-06T04:00:00+00:00",
-                }]}
-                state["cursors"]["im:discovery"] = {"through": wake.isoformat()}
-                atomic_write_json(state_path(kb), state)
-                history = run_due(kb, owner="host", now=now)["lease"]
-                self.assertTrue(history["period"].startswith("catchup:"))
-                self.assertEqual(state["gaps"]["test"]["windows"][0], history["im_window"])
-                if offset == 239:
-                    complete_run(kb, token=history["token"], now=now,
-                                 run_status="partial", error_code="NETWORK_TIMEOUT")
-                else:
-                    with self.assertRaises(DreamingError) as blocked:
-                        complete_run(kb, token=history["token"], now=now, run_status="success")
-                    self.assertEqual("DREAMING_IM_INCOMPLETE", blocked.exception.code)
-                    state = json.loads(state_path(kb).read_text())
-                    state["gaps"].pop("test")
-                    atomic_write_json(state_path(kb), state)
-                    complete_run(kb, token=history["token"], now=now, run_status="success")
-                self.assertEqual(deadline.isoformat(), status(kb, now=now)["jobs"]["process"]["next_due_at"])
+            state = json.loads(state_path(kb).read_text())
+            state["grants"]["im"]["mode"] = "all_visible"
+            state["gaps"]["test"] = {"lane": "discovery", "windows": [{
+                "start": "2026-08-06T03:00:00+00:00", "end": "2026-08-06T04:00:00+00:00",
+            }]}
+            state["cursors"]["im:discovery"] = {"through": wake.isoformat()}
+            state["jobs"]["process"]["catchup_retry"] = {"next_attempt_at": (deadline + timedelta(hours=1)).isoformat()}
+            atomic_write_json(state_path(kb), state)
+            now = wake + timedelta(minutes=30)
+            weekly = run_due(kb, owner="host", now=now)["lease"]
+            self.assertEqual("weekly", weekly["job"])
+            complete_run(kb, token=weekly["token"], now=now, run_status="partial", error_code="NETWORK_TIMEOUT")
+            self.assertEqual(deadline.isoformat(), status(kb, now=now)["jobs"]["process"]["next_due_at"])
             recent = run_due(kb, owner="host", now=deadline)["lease"]
             self.assertNotIn("dependency", recent)
             self.assertEqual(deadline.isoformat(), recent["im_window"]["end"])
@@ -566,43 +554,43 @@ class DreamingSchedulerTests(unittest.TestCase):
     def test_normal_wake_rechecks_blocked_reports_for_latest_due_period(self):
         old_wake = datetime(2026, 11, 10, 2, 4, tzinfo=timezone.utc)
         wake = datetime(2026, 11, 18, 2, 4, tzinfo=timezone.utc)
-        for kind, period in (("morning", "2026-11-18"), ("weekly", "2026-W46")):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:
-                kb = self.make_kb(Path(temporary))
-                state = self.enable_at(kb, old_wake - timedelta(days=8))
-                for name, job in state["jobs"].items():
-                    job["enabled"] = name in {kind, "maintenance", "process", "recovery"}
-                state["grants"]["im"]["mode"] = "monitored"
-                # Isolate report catch-up from the independent recent digest schedule.
-                state["jobs"]["process"]["schedule"] = {"kind": "interval", "minutes": 60 * 24 * 30}
-                atomic_write_json(state_path(kb), state)
-                old = run_due(kb, owner="host", now=old_wake)
-                self.assertEqual("process", old["job"])
-                complete_run(kb, token=old["lease"]["token"], run_status="partial",
-                             error_code="DREAMING_IM_CAPTURE_FAILED", now=old_wake)
+        kind, period = "morning", "2026-11-18"
+        with tempfile.TemporaryDirectory() as temporary:
+            kb = self.make_kb(Path(temporary))
+            state = self.enable_at(kb, old_wake - timedelta(days=8))
+            for name, job in state["jobs"].items():
+                job["enabled"] = name in {kind, "maintenance", "process", "recovery"}
+            state["grants"]["im"]["mode"] = "monitored"
+            # Isolate report catch-up from the independent recent digest schedule.
+            state["jobs"]["process"]["schedule"] = {"kind": "interval", "minutes": 60 * 24 * 30}
+            atomic_write_json(state_path(kb), state)
+            old = run_due(kb, owner="host", now=old_wake)
+            self.assertEqual("process", old["job"])
+            complete_run(kb, token=old["lease"]["token"], run_status="partial",
+                         error_code="DREAMING_IM_CAPTURE_FAILED", now=old_wake)
 
-                observation = {}
-                fresh = run_due(kb, owner="host", observation=observation, now=wake)
-                self.assertEqual("process", fresh["job"])
-                self.assertTrue(fresh["period"].startswith("catchup:"))
-                self.assertNotEqual(old["dependency"]["key"], fresh["dependency"]["key"])
-                self.assertEqual("blocked_by_dependency", observation["jobs"][kind])
-                self.assertEqual("due", observation["jobs"]["maintenance"])
-                expected = f"{kind}:{period}"
-                state = status(kb, now=wake)
-                self.assertEqual([expected], list(state["report_dependencies"]))
-                self.assertEqual([fresh["dependency"]["key"]], state["jobs"][kind]["blocked_by"])
+            observation = {}
+            fresh = run_due(kb, owner="host", observation=observation, now=wake)
+            self.assertEqual("process", fresh["job"])
+            self.assertTrue(fresh["period"].startswith("catchup:"))
+            self.assertNotEqual(old["dependency"]["key"], fresh["dependency"]["key"])
+            self.assertEqual("blocked_by_dependency", observation["jobs"][kind])
+            self.assertEqual("due", observation["jobs"]["maintenance"])
+            expected = f"{kind}:{period}"
+            state = status(kb, now=wake)
+            self.assertEqual([expected], list(state["report_dependencies"]))
+            self.assertEqual([fresh["dependency"]["key"]], state["jobs"][kind]["blocked_by"])
 
-                # A later ordinary wake must recheck coverage even if the same-period
-                # dependency is still cached and the runner missed its follow-up.
-                state = json.loads(state_path(kb).read_text())
-                state["jobs"]["maintenance"]["enabled"] = False
-                state["cursors"]["im:monitored"] = {"through": fresh["lease"]["im_window"]["end"]}
-                atomic_write_json(state_path(kb), state)
-                complete_run(kb, token=fresh["lease"]["token"], run_status="success", now=wake)
-                report = run_due(kb, owner="host", now=wake + timedelta(minutes=1))
-                self.assertEqual((kind, period), (report["job"], report["period"]))
-                self.assertEqual({}, status(kb, now=wake)["report_dependencies"])
+            # A later ordinary wake must recheck coverage even if the same-period
+            # dependency is still cached and the runner missed its follow-up.
+            state = json.loads(state_path(kb).read_text())
+            state["jobs"]["maintenance"]["enabled"] = False
+            state["cursors"]["im:monitored"] = {"through": fresh["lease"]["im_window"]["end"]}
+            atomic_write_json(state_path(kb), state)
+            complete_run(kb, token=fresh["lease"]["token"], run_status="success", now=wake)
+            report = run_due(kb, owner="host", now=wake + timedelta(minutes=1))
+            self.assertEqual((kind, period), (report["job"], report["period"]))
+            self.assertEqual({}, status(kb, now=wake)["report_dependencies"])
 
     def test_same_window_retries_after_backoff_without_starving_due_jobs(self):
         with tempfile.TemporaryDirectory() as temporary:
