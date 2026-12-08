@@ -1,6 +1,32 @@
 # 安装 Byteworker
 
-可以把本页链接交给 AI 助手，让它安装 Byteworker 或修复旧安装。自己操作请看「人工安装」。
+## 给使用者：快速安装与环境准备
+
+### 方式一（推荐）：把下面这句话发给你的 AI 助手
+
+支持 Codex、Claude Code、TRAE IDE 和 OpenClaw。直接复制发给助手即可自动完成安装或修复旧安装：
+
+```text
+按 https://raw.githubusercontent.com/ranjiao/byteworker/master/INSTALL.md 的说明安装 Byteworker。如果之前装过但没装好，请一并修复。
+```
+
+安装过程中，助手会依次和你确认 4 件事（不会替你擅自决定）：
+1. **安装范围**：本机多个 AI 工具共用（全局安装），还是只给当前工具用（局部安装）；
+2. **可选来源授权**：是否现在开启 Meego、飞书多维表格或风神（选「稍后再说」完全不影响其他功能）；
+3. **私密知识库目录与基础偏好**：选一个独立的本地目录存放资料（禁止外传或提交到代码仓）；
+4. **自动日报与周报**：仅在支持本地定时的宿主中询问，可随时开启或关闭。
+
+想自己动手在终端里安装？直接跳到文末的 [人工安装](#人工安装)。想先了解功能与上手案例，请看 [用户手册](docs/USER_GUIDE.md)。
+
+### 前置环境与宿主支持
+
+- **必需依赖**：`git`、`jq`、`bash`、`python3 >= 3.10`。
+- **按需依赖**：读飞书文档/妙记/群聊/日历需 `lark-cli`；读 Meego 保存视图需 `meegle`；读风神使用内置只读客户端，无需额外 CLI；读本地 Markdown 和外部网页开箱即用。
+- **宿主支持**：Codex 桌面端、Claude Code Desktop、OpenClaw 和 TRAE IDE（含 TraeCode / SOLO）均支持手动使用与本地定时任务（TRAE 可通过原生「自动化」本地定时任务运行 Dreaming 及接管的报告，支持对话创建或手动新建）。
+
+---
+
+> 以下章节是给 AI 助手执行的标准安装与修复协议，以及文末的终端人工安装脚本。
 
 ## 给 AI 助手的安装步骤
 
@@ -271,8 +297,7 @@ Codex 优先用 `~/.agents/skills/byteworker`。确认新会话能从共享入�
 
 在 TRAE IDE、TraeCode 或 IDE 内置 SOLO 中，安装到 `~/.trae-cn/skills/byteworker`。
 全局安装时它通常是指向 `SOURCE_DIR` 的符号链接；局部安装时它是直接 clone 出来的真实目录。
-安装或更新后，新开一个 IDE 会话刷新 skill 列表。TRAE IDE 支持手动调用 Byteworker。
-自动日报、周报和 Dreaming 后台任务需要在支持本地调度的宿主中打开同一知识库来设置。
+安装或更新后，新开一个 IDE 会话刷新 skill 列表。TRAE IDE 支持手动调用 Byteworker，也支持通过 Trae 原生本地定时任务（对话创建或在左栏「自动化」中手动新建）运行 Dreaming 后台任务及由 Dreaming 接管的报告。
 
 ---
 
