@@ -110,8 +110,9 @@ Meego/Base/风神/群聊先做 `source auth-status`。宿主注入的 user 凭�
 
 ## 写入
 
-- digest 只走 digest transaction。
-- update/context/report 和 dashboard 手动设置写入只走 `byteworker-kb-mutation/v1`；thinking 使用 `update` operation。
+- digest 只走 digest transaction；update/context/report 和 dashboard 手动设置写入只走 `byteworker-kb-mutation/v1`；thinking 使用 `update` operation。
+- 更新已有知识节点优先使用结构化 `patch`（`frontmatter_set/add/remove`、`append_sections/replace_sections`）配合 `auto_sync_backlinks: true`，由工具层自动合并并同步对端反向 links，避免全量重写。
+- 默认低摩擦先沉淀：非高风险依赖或一般补充不中断写入，仅高风险实质性事实冲突按 `conflict-policy.md` 暂停请用户裁决。
 - Agent 不直接执行 temp、INDEX、journal、git add/commit 或失败回滚。
 - mutation 候选与 plan 放系统临时目录或 KB，不得进入 skill 仓库。
 - knowledge mutation 必须按唯一 `conflict-policy.md` 声明 disposition；来源较新不等于可覆盖。

@@ -59,12 +59,15 @@ bin/byteworker digest-parallel plan --stage conflict --input "<CONFLICT_CANDIDAT
 
 `digest-plan/v2` 使用 `templates/digest-plan-v2.json`：source_bundle 指向 Bundle；raw 声明唯一
 raw_id/path、excluded_dependencies；顶层 provenance 只填 enrichment，不复制 anchors/source。
-nodes 每项声明 op/path/candidate 和 evidence，新节点至少一条；主记录指定 primary_source。
-更新项附读取时的 base_sha256 和 conflict_disposition，覆盖须附 conflict_evidence；保留既有
-正文、sources、evidence 和双向 links，确需删除须显式 removal 与理由。完整候选不使用文本替换 DSL。
-事务自动拼 raw、digest_targets、primary_source_url 和证据表，Agent 不重复手写。
+nodes 每项声明 op/path 和 evidence，新节点至少一条；主记录指定 primary_source。
+新建节点提供完整 candidate；**更新已有节点优先使用结构化 `patch`**（`frontmatter_set` /
+`frontmatter_add` / `frontmatter_remove` / `append_sections` / `replace_sections`），
+并在 plan 顶层设 `"auto_sync_backlinks": true` 由工具层自动同步对端已有节点的双向 links，
+无需全量重写整篇 Markdown 或重吐对端节点。更新项仍须附 base_sha256 和 conflict_disposition，
+高风险覆盖须附 conflict_evidence；保留既有正文、sources 和 evidence，确需删除须显式 removal 与理由。
+事务自动拼 raw、digest_targets、primary_source_url、反向 links 和证据表，Agent 不重复手写。
 已有来源无业务增量时用 `knowledge_effect: snapshot_only`、`nodes: []`，省去节点候选；
-工具保留已有节点，仅归档新 raw/provenance。首次摄取仍须生成有实质摘要的主记录。
+工具保留已有节点，仅归档新 raw/provenance，并在汇报中用直白人话说明“已检查最新快照，无实质业务变化，笔记未改动”。首次摄取仍须生成有实质摘要的主记录。
 字段拿不准时按 `digest-txn --help` 或错误诊断加载完整 `digest-transaction.md`，不猜字段。
 
 只执行 `digest-flow commit`；它在锁内复验，原子更新与失败回滚。禁止手工 git add/commit、写

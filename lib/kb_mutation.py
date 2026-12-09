@@ -34,12 +34,13 @@ from kb_write_txn import (
     snapshot_files,
     snapshot_git_index,
 )
+from node_patch import NodePatchError, apply_node_patch, sync_frontmatter_links
 from provenance import report_citation_issues
 
 
 MUTATION_SCHEMA = "byteworker-kb-mutation/v1"
 SHA_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-WRITE_MODES = {"replace", "replace_section", "replace_preserving_sections"}
+WRITE_MODES = {"replace", "replace_section", "replace_preserving_sections", "patch"}
 WRITE_FIELDS = {
     "path",
     "mode",
@@ -47,6 +48,7 @@ WRITE_FIELDS = {
     "base_sha256",
     "section",
     "preserve_sections",
+    "patch",
 }
 CONFLICT_DISPOSITIONS = {
     "no_conflict",
@@ -324,33 +326,61 @@ def _prepare_write(
             "KB_MUTATION_BASE_MISMATCH",
             f"目标在分析后已变化: {relative}",
         )
-    candidate = _candidate_content(raw.get("content_path"), skill_root=skill_root)
-    if mode == "replace":
-        content = candidate
-    elif current is None:
-        raise MutationError(
-            "KB_MUTATION_TARGET_MISSING",
-            f"{mode} 要求目标已存在: {relative}",
-        )
-    elif mode == "replace_section":
-        heading = str(raw.get("section", "")).strip()
-        content = _replace_section(
-            current.decode("utf-8"),
-            heading,
-            candidate.decode("utf-8"),
-        ).encode("utf-8")
-    else:
-        headings = raw.get("preserve_sections")
-        if not isinstance(headings, list) or not headings:
+    if mode == "patch":
+        if "section" in raw or "preserve_sections" in raw:
             raise MutationError(
                 "KB_MUTATION_PLAN_INVALID",
-                "replace_preserving_sections 要求非空 preserve_sections",
+                "patch 不接受 section/preserve_sections",
             )
-        content = _preserve_sections(
-            current.decode("utf-8"),
-            candidate.decode("utf-8"),
-            [str(item).strip() for item in headings],
-        ).encode("utf-8")
+        if current is None:
+            raise MutationError(
+                "KB_MUTATION_TARGET_MISSING",
+                f"patch 要求目标已存在: {relative}",
+            )
+        if not relative.startswith("knowledge/"):
+            raise MutationError(
+                "KB_MUTATION_PLAN_INVALID",
+                "patch mode 仅支持 knowledge/ 节点",
+            )
+        patch_obj = raw.get("patch")
+        if patch_obj is None and raw.get("content_path"):
+            raw_bytes = _candidate_content(raw.get("content_path"), skill_root=skill_root)
+            try:
+                patch_obj = json.loads(raw_bytes.decode("utf-8"))
+            except json.JSONDecodeError as exc:
+                raise MutationError("KB_MUTATION_PLAN_INVALID", f"patch JSON 无效: {exc}") from exc
+        try:
+            content = apply_node_patch(current.decode("utf-8"), patch_obj).encode("utf-8")
+        except NodePatchError as exc:
+            raise MutationError("KB_MUTATION_PLAN_INVALID", str(exc)) from exc
+    else:
+        candidate = _candidate_content(raw.get("content_path"), skill_root=skill_root)
+        if mode == "replace":
+            content = candidate
+        elif current is None:
+            raise MutationError(
+                "KB_MUTATION_TARGET_MISSING",
+                f"{mode} 要求目标已存在: {relative}",
+            )
+        elif mode == "replace_section":
+            heading = str(raw.get("section", "")).strip()
+            content = _replace_section(
+                current.decode("utf-8"),
+                heading,
+                candidate.decode("utf-8"),
+            ).encode("utf-8")
+        else:
+            headings = raw.get("preserve_sections")
+            if not isinstance(headings, list) or not headings:
+                raise MutationError(
+                    "KB_MUTATION_PLAN_INVALID",
+                    "replace_preserving_sections 要求非空 preserve_sections",
+                )
+            content = _preserve_sections(
+                current.decode("utf-8"),
+                candidate.decode("utf-8"),
+                [str(item).strip() for item in headings],
+            ).encode("utf-8")
     if relative == "context.md" and len(content) > 32 * 1024:
         raise MutationError(
             "KB_MUTATION_CONTEXT_TOO_LARGE",
@@ -391,6 +421,81 @@ def _prepare_write(
     return PreparedWrite(target, relative, content, base, mode)
 
 
+def _list_ids(value: Any) -> set[str]:
+    if isinstance(value, list):
+        return {str(item).strip().strip("'\"") for item in value if str(item).strip()}
+    if value:
+        return {str(value).strip()}
+    return set()
+
+
+def _expand_mutation_backlinks(
+    kb: Path,
+    prepared: list[PreparedWrite],
+) -> list[PreparedWrite]:
+    touched_paths = {item.relative_path for item in prepared}
+    # Map existing node_id -> path for quick backlink lookup.
+    existing_paths: dict[str, Path] = {}
+    root = kb / "knowledge"
+    if root.is_dir():
+        for path in sorted(root.glob("**/*.md")):
+            if not path.is_file():
+                continue
+            fm, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
+            nid = str(fm.get("id", "")).strip()
+            if nid:
+                existing_paths[nid] = path
+
+    add_map: dict[str, set[str]] = {}
+    remove_map: dict[str, set[str]] = {}
+    for item in prepared:
+        if not item.relative_path.startswith("knowledge/"):
+            continue
+        new_fm, _ = parse_frontmatter(item.content.decode("utf-8"))
+        node_id = str(new_fm.get("id", "")).strip()
+        if not node_id:
+            continue
+        new_links = _list_ids(new_fm.get("links"))
+        old_links: set[str] = set()
+        if item.path.is_file():
+            old_fm, _ = parse_frontmatter(item.path.read_text(encoding="utf-8"))
+            old_links = _list_ids(old_fm.get("links"))
+        for target_id in new_links - old_links:
+            if target_id != node_id:
+                add_map.setdefault(target_id, set()).add(node_id)
+        for target_id in old_links - new_links:
+            if target_id != node_id:
+                remove_map.setdefault(target_id, set()).add(node_id)
+
+    expanded = list(prepared)
+    for target_id in sorted(set(add_map) | set(remove_map)):
+        target_path = existing_paths.get(target_id)
+        if target_path is None:
+            continue
+        rel = str(target_path.relative_to(kb))
+        if rel in touched_paths:
+            continue
+        current_bytes = target_path.read_bytes()
+        updated_text = sync_frontmatter_links(
+            current_bytes.decode("utf-8"),
+            add=sorted(add_map.get(target_id, set())),
+            remove=sorted(remove_map.get(target_id, set())),
+        )
+        updated_bytes = updated_text.encode("utf-8")
+        if updated_bytes != current_bytes:
+            expanded.append(
+                PreparedWrite(
+                    path=target_path,
+                    relative_path=rel,
+                    content=updated_bytes,
+                    base_sha256=sha256_bytes(current_bytes),
+                    mode="patch",
+                )
+            )
+            touched_paths.add(rel)
+    return expanded
+
+
 def validate_mutation(
     kb: Path,
     plan_path: Path,
@@ -408,6 +513,7 @@ def validate_mutation(
         "journal",
         "commit",
         "retire_dashboard_sha256",
+        "auto_sync_backlinks",
     }
     unknown = sorted(set(plan) - allowed_top)
     if unknown:
@@ -431,6 +537,8 @@ def validate_mutation(
         if not isinstance(item, Mapping):
             raise MutationError("KB_MUTATION_PLAN_INVALID", "write 必须是对象")
         prepared.append(_prepare_write(kb, item, skill_root=skill_root))
+    if operation == "update" and plan.get("auto_sync_backlinks") is True:
+        prepared = _expand_mutation_backlinks(kb, prepared)
     writes = tuple(prepared)
     relatives = [item.relative_path for item in writes]
     if len(set(relatives)) != len(relatives):

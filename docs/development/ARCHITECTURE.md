@@ -1187,6 +1187,9 @@ digest、Profile、provenance backfill、postflight 和通用 mutation 全部使
 `lib/kb_write_txn.py` 的同一个 advisory lock；不能再为不同 writer 创建互不相见的锁。
 
 digest 之外的 update/context/dashboard/report 使用 `byteworker-kb-mutation/v1`；thinking 复用
+`update` operation。`digest-txn` 与 `kb-mutation` 均通过 `lib/node_patch.py` 支持对既有节点的
+结构化 `patch`（`frontmatter_set/add/remove`、`append_sections/replace_sections`）和可选
+`auto_sync_backlinks: true`，由工具层在事务内自动维护对端已有节点的双向 `links`，避免 Agent 全量重写。
 `update` operation：
 Agent 提供候选、目标 `base_sha256`、章节模式、冲突处置、journal 摘要和 commit message；
 `lib/kb_mutation.py` 在锁内重新校验，执行完整替换/固定章节替换/保留手动章节替换，按需重建

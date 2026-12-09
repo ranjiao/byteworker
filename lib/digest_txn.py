@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from constants import NODE_ID_PREFIXES, NODE_TYPES
 from frontmatter import markdown_structure_issues, parse_file, parse_frontmatter
 from kb_write_txn import kb_write_lock
+from node_patch import NodePatchError, apply_node_patch, sync_frontmatter_links
 from provenance import (
     ProvenanceError,
     anchor_index,
@@ -720,8 +721,19 @@ def _validate_node_candidate(
     if op not in {"create", "update"}:
         raise DigestTxnError(f"node.op 必须是 create/update: {op}")
     target = _safe_relative_path(kb, str(node.get("path", "")), ("knowledge",))
-    candidate = _resolve_input_path(str(node.get("candidate", "")), manifest_path)
-    content = candidate.read_text(encoding="utf-8")
+    if "patch" in node:
+        if op != "update":
+            raise DigestTxnError("node.patch 仅支持 op=update")
+        if not target.is_file():
+            raise DigestTxnError(f"update patch 目标节点不存在: {target.relative_to(kb)}")
+        candidate = target
+        try:
+            content = apply_node_patch(target.read_text(encoding="utf-8"), node["patch"])
+        except NodePatchError as exc:
+            raise DigestTxnError(f"节点 patch 无效: {exc}") from exc
+    else:
+        candidate = _resolve_input_path(str(node.get("candidate", "")), manifest_path)
+        content = candidate.read_text(encoding="utf-8")
     issues = markdown_structure_issues(content)
     if op == "update" and target.is_file() and issues:
         issues -= markdown_structure_issues(target.read_text(encoding="utf-8"))
@@ -807,6 +819,57 @@ def _validate_node_candidate(
         "links": set(_list_value(fm.get("links"))),
         "base_links": set(registered["links"]) if registered else set(),
     }
+
+
+def _expand_auto_backlinks(
+    kb: Path,
+    existing_nodes: Dict[str, Dict[str, Any]],
+    nodes: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    touched_ids = {item["id"] for item in nodes}
+    add_map: Dict[str, set[str]] = {}
+    remove_map: Dict[str, set[str]] = {}
+    for node in nodes:
+        node_id = node["id"]
+        for target_id in node["links"] - node["base_links"]:
+            if target_id != node_id:
+                add_map.setdefault(target_id, set()).add(node_id)
+        for target_id in node["base_links"] - node["links"]:
+            if target_id != node_id:
+                remove_map.setdefault(target_id, set()).add(node_id)
+    expanded = list(nodes)
+    for target_id in sorted(set(add_map) | set(remove_map)):
+        if target_id in touched_ids:
+            continue
+        existing = existing_nodes.get(target_id)
+        if not existing:
+            continue
+        target_path = existing["path"]
+        current_text = target_path.read_text(encoding="utf-8")
+        updated_text = sync_frontmatter_links(
+            current_text,
+            add=sorted(add_map.get(target_id, set())),
+            remove=sorted(remove_map.get(target_id, set())),
+        )
+        if updated_text == current_text:
+            continue
+        fm, _ = parse_frontmatter(updated_text)
+        expanded.append(
+            {
+                "op": "update",
+                "id": target_id,
+                "type": str(fm.get("type", "")).strip(),
+                "path": target_path,
+                "relative_path": str(target_path.relative_to(kb)),
+                "candidate": target_path,
+                "content": updated_text,
+                "frontmatter": fm,
+                "links": set(_list_value(fm.get("links"))),
+                "base_links": set(existing["links"]),
+            }
+        )
+        touched_ids.add(target_id)
+    return expanded
 
 
 def _validate_scoped_links(
@@ -1131,6 +1194,8 @@ def _validate_plan_contents(
         _validate_node_candidate(kb, item, manifest_path, [raw_id], existing_nodes)
         for item in node_configs
     ]
+    if plan.get("auto_sync_backlinks") is True:
+        nodes = _expand_auto_backlinks(kb, existing_nodes, nodes)
     node_ids = [item["id"] for item in nodes]
     if effect == "snapshot_only":
         node_ids = _snapshot_targets(kb, flight, existing_nodes, allow_unlinked_snapshot)
@@ -1526,6 +1591,9 @@ def validate_batch_plan(kb: Path, manifest_path: Path, *, now: datetime | None =
         raise DigestTxnError("batch plan.journal.summary 不能为空")
     if not isinstance(commit, dict) or not str(commit.get("message", "")).strip():
         raise DigestTxnError("batch plan.commit.message 不能为空")
+    if plan.get("auto_sync_backlinks") is True:
+        nodes = _expand_auto_backlinks(kb, existing_nodes, nodes)
+        node_ids = [item["id"] for item in nodes]
     result = BatchValidationResult(
         plan=plan,
         source_path=manifest_path,
