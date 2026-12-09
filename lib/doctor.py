@@ -354,6 +354,11 @@ class Doctor:
                     repair="人工核对后移除 remote；doctor 不自动修改 Git 配置。",
                 )
         for path in sorted(self.kb.glob("**/*.tmp")):
+            if not path.is_file() or path.is_symlink():
+                continue
+            rel_parts = path.relative_to(self.kb).parts
+            if any(part.startswith(".") for part in rel_parts[:-1]):
+                continue
             self.add(
                 "warning",
                 "STALE_TEMP_FILE",
