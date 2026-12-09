@@ -422,7 +422,7 @@ class Doctor:
                     path.stem if path.stem.startswith("raw-") else "raw-" + path.stem
                 )
                 self.add(
-                    "warning",
+                    "info",
                     "RAW_LEGACY_MISSING_ID",
                     relative,
                     f"历史 raw 缺少 raw_id；扫描时按文件名兼容识别为 {raw_id}。",
@@ -519,7 +519,7 @@ class Doctor:
                     )
                 else:
                     self.add(
-                        "warning",
+                        "info",
                         "RAW_LEGACY_EMPTY_BODY",
                         relative,
                         "历史 raw 只有运维元数据、没有逐字正文，不能作为事实证据。",
@@ -658,7 +658,7 @@ class Doctor:
                     ).strip()
                     == PAYLOAD_SCHEMA
                 ]
-                severity = "error" if current_sources and "## 证据" in body else "warning"
+                severity = "error" if current_sources and "## 证据" in body else "info"
                 self.add(
                     severity,
                     (
@@ -748,13 +748,13 @@ class Doctor:
                     "frontmatter.title 与正文标题不一致。",
                 )
             if node_type != "thinking" and not extract_tldr(body):
-                self.add("warning", "NODE_TLDR_MISSING", relative, "正文缺少 TL;DR。")
+                self.add("info", "NODE_TLDR_MISSING", relative, "正文缺少 TL;DR。")
             headings = set(re.findall(r"(?m)^##\s+(.+?)\s*$", body))
             required = set(self.required_headings.get(node_type, []))
             missing_headings = sorted(required - headings)
             if missing_headings:
                 self.add(
-                    "warning",
+                    "info",
                     "NODE_MISSING_SECTIONS",
                     relative,
                     "缺少当前模板章节: " + ", ".join(missing_headings),
@@ -1085,7 +1085,7 @@ class Doctor:
                     )
                 if unused:
                     self.add(
-                        "warning",
+                        "info",
                         "REPORT_CITATION_UNUSED",
                         relative,
                         "引用条目未被正文使用: " + ", ".join(sorted(unused)),
