@@ -51,6 +51,13 @@
       "authority": "deferred-engineering-work"
     },
     {
+      "id": "architecture-evolution-2026-12",
+      "path": "docs/development/plans/architecture-evolution-2026-12.md",
+      "kind": "plan",
+      "status": "active",
+      "authority": "architecture-evolution-roadmap"
+    },
+    {
       "id": "dreaming-workflow-reliability",
       "path": "docs/development/plans/dreaming-workflow-reliability.md",
       "kind": "plan",

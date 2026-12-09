@@ -92,18 +92,18 @@ snapshot
             sources = kb / "sources"
             sources.mkdir()
             value = {
-                "schema_version": "byteworker-source-profile/v1",
+                "schema_version": "byteworker-source-profile/v2",
                 "source_type": "aeolus",
                 "source_uid": "aeolus:cn:101:202:303",
                 "source_url": "https://dashboard.example.test/aeolus/pages/dashboard/202?appId=101&sheetId=303",
                 "title": "示例图表 / 工作表甲",
-                "coordinates": {
+                "selector": {
                     "region": "cn",
                     "app_id": 101,
                     "dashboard_id": 202,
                     "sheet_id": 303,
                 },
-                "capture": {
+                "capture_policy": {
                     "report_selector": {"mode": "include", "report_ids": [401]},
                     "filters": {"mode": "dashboard", "where": []},
                     "max_items_per_report": 1000,
@@ -143,18 +143,18 @@ snapshot
                 encoding="utf-8",
             )
             value = {
-                "schema_version": "byteworker-source-profile/v1",
+                "schema_version": "byteworker-source-profile/v2",
                 "source_type": "aeolus",
                 "source_uid": "aeolus:cn:101:202:303",
                 "source_url": "https://dashboard.example.test/aeolus/pages/dashboard/202?appId=101&sheetId=303",
                 "title": "Disabled",
-                "coordinates": {
+                "selector": {
                     "region": "cn",
                     "app_id": 101,
                     "dashboard_id": 202,
                     "sheet_id": 303,
                 },
-                "capture": {
+                "capture_policy": {
                     "report_selector": {"mode": "all", "report_ids": []},
                     "filters": {"mode": "dashboard", "where": []},
                     "max_items_per_report": 1000,

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import copy
 import json
-import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +30,7 @@ from lark_recipient import resolve_lark_recipient
 from report_automation import ReportAutomationError
 from report_automation import status as report_automation_status
 from source_profile_contract import SourceProfileError
-from source_profiles import list_profiles, profile_relative_path, save_profile
+from source_profiles import list_profiles, profile_relative_path, save_profiles, validate_profile
 
 
 SETTINGS_SCHEMA = "byteworker-settings/v1"
@@ -323,7 +322,8 @@ def _im_values(patch: Mapping[str, Any], current: Mapping[str, Any]) -> tuple[st
 def _stage_settings(
     kb: Path, staged: Path, patch: Mapping[str, Any], source_now: datetime,
 ) -> dict[Path, bytes]:
-    """Copy only writer inputs/targets, keeping original bytes for rollback."""
+    """Copy only local preference inputs/targets, keeping original bytes for rollback."""
+    del source_now
     before: dict[Path, bytes] = {}
     staged.mkdir()
 
@@ -339,13 +339,10 @@ def _stage_settings(
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
 
-    # Read dependencies for the response and existing Dreaming validators.
+    # Local preferences are not tracked in Git; only stage the small state files needed.
     for name in ("context.md", "state/report_automation.json", "state/viewer.json",
                  "state/dreaming/state.json"):
         stage(Path(name))
-    _checked_settings_path(kb, Path("sources"))
-    for path in (kb / "sources").glob("*.json"):
-        stage(path.relative_to(kb))
 
     dreaming = patch.get("dreaming")
     im = dreaming.get("im") if isinstance(dreaming, Mapping) else None
@@ -362,56 +359,6 @@ def _stage_settings(
                     stage(Path("state/dreaming") / name)
             for action_id in raw.get("actions", {}):
                 stage(Path("state/dreaming/actions") / f"{action_id}.json")
-
-    if isinstance(patch.get("sources"), list) and patch["sources"]:
-        def git(root: Path, *args: str) -> str:
-            result = subprocess.run(["git", *args], cwd=root, text=True,
-                                    capture_output=True, check=False)
-            if result.returncode:
-                raise SourceProfileError("SOURCE_PROFILE_GIT_ERROR", result.stderr.strip())
-            return result.stdout.strip()
-
-        if git(kb, "remote"):
-            raise SourceProfileError("SOURCE_PROFILE_KB_REMOTE", "知识库 Git 配置了 remote，拒绝写入。")
-        # Existing history is read-only via Git alternates. Only new objects,
-        # the active ref/reflogs and index can be published from this shadow repo.
-        for name in ("objects/info", "refs"):
-            (staged / ".git" / name).mkdir(parents=True, exist_ok=True)
-        (staged / ".git/config").write_text(
-            "[core]\nrepositoryformatversion = 0\nbare = false\nlogAllRefUpdates = true\n"
-        )
-        (staged / ".git/objects/info/alternates").write_text(str(kb / ".git/objects") + "\n")
-        for name in ("HEAD", "index", "logs/HEAD"):
-            stage(Path(".git") / name)
-        head = (staged / ".git/HEAD").read_text().strip()
-        if head.startswith("ref: "):
-            ref = Path(head[5:])
-            stage(Path(".git") / ref)
-            if not (staged / ".git" / ref).exists():
-                # The current ref may be packed; seed a loose shadow ref without
-                # copying packed refs or any other branch/history metadata.
-                resolved = subprocess.run(["git", "rev-parse", "--verify", "HEAD"],
-                                          cwd=kb, capture_output=True, text=True)
-                if resolved.returncode == 0:
-                    target = staged / ".git" / ref
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(resolved.stdout)
-            stage(Path(".git/logs") / ref)
-        for key in ("user.name", "user.email"):
-            value = subprocess.run(["git", "config", "--get", key], cwd=kb,
-                                   capture_output=True, text=True)
-            if value.returncode == 0:
-                git(staged, "config", key, value.stdout.strip())
-        git(staged, "config", "core.hooksPath", "/dev/null")
-        git(staged, "config", "commit.gpgsign", "false")
-        git(staged, "config", "gc.auto", "0")
-        git(staged, "config", "maintenance.auto", "false")
-        stage(Path("INDEX.md"))
-        stage(Path(source_now.strftime("journal/%Y-%m/%Y-%m-%d.md")))
-        # The index rebuilder only reads these roots; never copy their contents.
-        for name in ("knowledge", "raw_data"):
-            if (kb / name).exists():
-                (staged / name).symlink_to(kb / name, target_is_directory=True)
     return before
 
 
@@ -428,31 +375,27 @@ def update_settings(kb: Path, patch: Mapping[str, Any]) -> dict[str, Any]:
             details={"fields": unsupported},
         )
     kb = kb.expanduser().resolve()
-    # Reuse both writer locks. Existing writers run only against the private
-    # staging copy, so their own lock acquisition never nests on live locks.
+    # Local preferences (viewer/dreaming) are staged and written atomically
+    # without Git; Git-tracked source profiles are pre-validated then committed
+    # directly via native save_profiles under the same write lock.
     with kb_write_lock(kb), state_lock(kb):
+        source_now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        prepared_sources: list[dict[str, Any]] = []
+        if "sources" in patch:
+            _checked_settings_path(kb, Path("sources"))
+            prepared_sources = _prepare_sources(kb, patch["sources"])
         with tempfile.TemporaryDirectory(prefix="byteworker-settings-") as temporary:
             staged = Path(temporary) / "kb"
-            source_now = datetime.now(ZoneInfo("Asia/Shanghai"))
             before = _stage_settings(kb, staged, patch, source_now)
             if "viewer" in patch:
                 _update_viewer(staged, patch["viewer"])
             if "dreaming" in patch:
                 _update_dreaming(staged, patch["dreaming"])
-            if "sources" in patch:
-                _update_sources(staged, patch["sources"], now=source_now)
-            result = settings_view(staged)
-            result["kb"]["path"] = str(kb)
-            # This tree contains only selected files, generated migration backups
-            # and new Git objects. rglob does not follow the read-only root links.
-            metadata = {Path(".git/config"), Path(".git/objects/info/alternates"),
-                        Path(".git/info/exclude")}
             after = {
                 path.relative_to(staged): path.read_bytes()
                 for path in staged.rglob("*")
                 if path.is_file() and not path.is_symlink()
                 and not path.name.endswith(".lock")
-                and path.relative_to(staged) not in metadata
             }
             changed = sorted(path for path in before.keys() | after.keys()
                              if before.get(path) != after.get(path))
@@ -472,7 +415,14 @@ def update_settings(kb: Path, patch: Mapping[str, Any]) -> dict[str, Any]:
                         atomic_write(target, after[relative])
                     else:
                         target.unlink(missing_ok=True)
-                # All prepared files have now been published.
+                if prepared_sources:
+                    save_profiles(
+                        kb,
+                        prepared_sources,
+                        skill_root=Path(__file__).resolve().parents[1],
+                        now=source_now,
+                        acquire_lock=False,
+                    )
             except Exception:
                 for relative in reversed(applied):
                     if backups[relative] is not None:
@@ -480,7 +430,7 @@ def update_settings(kb: Path, patch: Mapping[str, Any]) -> dict[str, Any]:
                     else:
                         (kb / relative).unlink(missing_ok=True)
                 raise
-    return result
+    return settings_view(kb)
 
 
 def _update_viewer(kb: Path, patch: Any) -> None:
@@ -623,10 +573,11 @@ def _merge_job_patch(target: dict[str, Any], jobs: Mapping[str, Any]) -> None:
             )
 
 
-def _update_sources(kb: Path, patch: Any, *, now: datetime | None = None) -> None:
+def _prepare_sources(kb: Path, patch: Any) -> list[dict[str, Any]]:
     if not isinstance(patch, list):
         raise SettingsError("SETTINGS_PATCH_INVALID", "来源设置必须是数组。")
     by_uid = {profile["source_uid"]: profile for profile in list_profiles(kb)}
+    prepared: list[dict[str, Any]] = []
     for item in patch:
         if not isinstance(item, Mapping):
             raise SettingsError("SETTINGS_PATCH_INVALID", "来源设置项必须是对象。")
@@ -647,7 +598,10 @@ def _update_sources(kb: Path, patch: Any, *, now: datetime | None = None) -> Non
             "enabled": enabled,
             "cadence": cadence if enabled else None,
         }
-        save_profile(kb, profile, skill_root=Path(__file__).resolve().parents[1], now=now)
+        normalized = validate_profile(profile)
+        _checked_settings_path(kb, profile_relative_path(normalized))
+        prepared.append(normalized)
+    return prepared
 
 
 def normalize_settings_error(exc: Exception) -> SettingsError:

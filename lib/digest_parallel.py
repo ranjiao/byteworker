@@ -628,7 +628,6 @@ def _validate_semantic_records(shard: Mapping[str, Any], records: Sequence[Mappi
         "stakeholder_position",
         "evidence",
         "conflict_query",
-        "todo_candidate",  # Accepted for in-flight shards, then dropped on merge.
         "warning",
     }
     allowed_refs = set()
@@ -1150,8 +1149,6 @@ def merge_parallel_results(
         _, shard = _load_json(expected[shard_id], skill_root=skill_root)
         records = _validate_shard_result(shard, supplied[shard_id], stage, shard_id, str(plan.get("input_hash", "")))
         for record in records:
-            if stage == "semantic" and record.get("record_type") == "todo_candidate":
-                continue
             value = {**record, "origin_shard_id": shard_id}
             merged_records.append(value)
             dedupe_key = str(record.get("dedupe_key", ""))

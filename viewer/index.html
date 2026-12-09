@@ -3440,7 +3440,7 @@ function renderDreamingSettings() {
         </div></div>
         <div class="settings-row"><span class="settings-row-label">飞书摘要</span><label class="settings-check"><input id="settings-lark-enabled" type="checkbox" ${delivery.lark_summary_enabled ? 'checked' : ''}>生成晨报后发送飞书消息</label></div>
         <div class="settings-row"><label for="settings-lark-recipient">摘要接收人</label><div>
-          <input id="settings-lark-recipient" class="settings-input medium" value="${esc(delivery.lark_recipient || delivery.lark_recipient_id || '')}" placeholder="飞书用户名，如 ranjiao">
+          <input id="settings-lark-recipient" class="settings-input medium" value="${esc(delivery.lark_recipient || delivery.lark_recipient_id || '')}" placeholder="飞书用户名，如 zhangsan">
           <div class="settings-muted">填写日常使用的字母用户名，系统会自动查找对应飞书账号。也可以填写以 <code>ou_</code> 开头的 open_id。</div>
         </div></div>
       </div>

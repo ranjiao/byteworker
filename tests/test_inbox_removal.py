@@ -16,47 +16,10 @@ from doctor import EXPECTED_DIRS, scan  # noqa: E402
 
 
 class InboxRemovalTests(unittest.TestCase):
-    def test_tombstone_has_no_filesystem_or_kb_side_effects(self):
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-            root = Path(temporary)
-            kb = root / "kb"
-            legacy = kb / "reports" / "im" / "2026-08-03.md"
-            legacy.parent.mkdir(parents=True)
-            legacy.write_bytes(b"# historical inbox report\n")
-            before = {
-                path.relative_to(root): path.read_bytes()
-                for path in root.rglob("*")
-                if path.is_file()
-            }
-            env = {
-                "HOME": str(root / "home"),
-                "PATH": "/nonexistent",
-                "BYTEWORKER_KB": str(kb),
-                "BYTEWORKER_DREAMING_STATE_DIR": str(root / "dreaming"),
-            }
-
-            completed = subprocess.run(
-                [sys.executable, str(ROOT / "bin" / "inbox.py"), "yesterday"],
-                cwd=root,
-                env=env,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-
-            self.assertEqual(2, completed.returncode)
-            self.assertEqual("", completed.stderr)
-            self.assertEqual(
-                "INBOX_REMOVED",
-                json.loads(completed.stdout)["error"]["code"],
-            )
-            after = {
-                path.relative_to(root): path.read_bytes()
-                for path in root.rglob("*")
-                if path.is_file()
-            }
-            self.assertEqual(before, after)
+    def test_inbox_tombstone_and_registry_entry_are_removed(self):
+        from command_registry import COMMAND_SPECS
+        self.assertFalse((ROOT / "bin" / "inbox.py").exists())
+        self.assertNotIn("inbox", {spec.name for spec in COMMAND_SPECS})
 
     def test_no_active_inbox_route_writer_or_template_remains(self):
         routes = json.loads(

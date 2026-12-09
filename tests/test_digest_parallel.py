@@ -493,15 +493,6 @@ class DigestParallelTests(unittest.TestCase):
                                 ],
                                 "payload": {"summary": "private"},
                             },
-                            {
-                                "record_id": f"todo-{shard['shard_index']}",
-                                "record_type": "todo_candidate",
-                                "dedupe_key": "legacy-todo",
-                                "source_refs": [
-                                    {"component": section["name"], "path": item["path"]}
-                                ],
-                                "payload": {"summary": "legacy personal task"},
-                            },
                         ],
                     }
                 ),

@@ -25,18 +25,17 @@ from source_profile_contract import SourceProfileError
 
 PROFILE_SCHEMA_V1 = "byteworker-source-profile/v1"
 PROFILE_SCHEMA_V2 = "byteworker-source-profile/v2"
-# Kept for callers which still construct the original Aeolus profile.
-PROFILE_SCHEMA = PROFILE_SCHEMA_V1
-PROFILE_SCHEMAS = {PROFILE_SCHEMA_V1, PROFILE_SCHEMA_V2}
-PROFILE_SOURCE_TYPES_V1 = {"aeolus"}
+PROFILE_SCHEMA = PROFILE_SCHEMA_V2
+PROFILE_SCHEMAS = {PROFILE_SCHEMA_V2}
 PROFILE_SOURCE_TYPES_V2 = {
+    "aeolus",
     "meego",
     "feishu_doc",
     "feishu_base",
     "feishu_chat",
     "feishu_wiki",
 }
-PROFILE_SOURCE_TYPES = PROFILE_SOURCE_TYPES_V1 | PROFILE_SOURCE_TYPES_V2
+PROFILE_SOURCE_TYPES = PROFILE_SOURCE_TYPES_V2
 ROUTINE_CADENCES = {"daily", "weekly", "monthly"}
 SHA_PREFIX = "sha256:"
 def _canonical_bytes(value: Any) -> bytes:
@@ -151,84 +150,44 @@ def _validate_routine(value: Any) -> dict[str, Any]:
     }
 
 
-def _validate_v1_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(profile, Mapping):
-        raise SourceProfileError(
-            "SOURCE_PROFILE_INVALID",
-            "source profile 顶层必须是 JSON 对象",
-        )
-    _reject_credentials(profile)
+def _validate_aeolus_v2(
+    *,
+    source_uid: str,
+    selector: Mapping[str, Any],
+    capture_policy: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
     _reject_unknown(
-        profile,
-        {
-            "schema_version",
-            "source_type",
-            "source_uid",
-            "source_url",
-            "title",
-            "coordinates",
-            "capture",
-            "routine",
-        },
-        "顶层",
-    )
-    if profile.get("schema_version") != PROFILE_SCHEMA_V1:
-        raise SourceProfileError(
-            "SOURCE_PROFILE_INVALID",
-            f"source profile schema_version 必须是 {PROFILE_SCHEMA_V1}",
-        )
-    source_type = str(profile.get("source_type", "")).strip()
-    if source_type not in PROFILE_SOURCE_TYPES_V1:
-        raise SourceProfileError(
-            "SOURCE_PROFILE_UNSUPPORTED",
-            f"source profile 暂不支持 source_type={source_type or 'missing'}",
-        )
-    source_uid, source_url, title = _validate_source_identity(profile)
-
-    coordinates = profile.get("coordinates")
-    if not isinstance(coordinates, Mapping):
-        raise SourceProfileError(
-            "SOURCE_PROFILE_INVALID",
-            "source profile.coordinates 必须是对象",
-        )
-    _reject_unknown(
-        coordinates,
+        selector,
         {"region", "app_id", "dashboard_id", "sheet_id"},
-        "coordinates",
+        "selector",
     )
-    region = str(coordinates.get("region", "")).strip()
-    app_id = _positive_int(coordinates.get("app_id"), "coordinates.app_id")
+    region = str(selector.get("region", "")).strip()
+    app_id = _positive_int(selector.get("app_id"), "selector.app_id")
     dashboard_id = _positive_int(
-        coordinates.get("dashboard_id"),
-        "coordinates.dashboard_id",
+        selector.get("dashboard_id"),
+        "selector.dashboard_id",
     )
     sheet_id = _positive_int(
-        coordinates.get("sheet_id"),
-        "coordinates.sheet_id",
+        selector.get("sheet_id"),
+        "selector.sheet_id",
     )
     expected_uid = f"aeolus:{region}:{app_id}:{dashboard_id}:{sheet_id}"
     if not region or source_uid != expected_uid:
         raise SourceProfileError(
             "SOURCE_PROFILE_IDENTITY_MISMATCH",
-            "source profile 的 source_uid 与 coordinates 不一致",
+            "source profile 的 source_uid 与 selector 不一致",
         )
 
-    capture = profile.get("capture")
-    if not isinstance(capture, Mapping):
-        raise SourceProfileError(
-            "SOURCE_PROFILE_INVALID",
-            "source profile.capture 必须是对象",
-        )
     _reject_unknown(
-        capture,
+        capture_policy,
         {"report_selector", "filters", "max_items_per_report"},
-        "capture",
+        "capture_policy",
     )
-    report_selector = capture.get("report_selector")
+    report_selector = capture_policy.get("report_selector")
     if not isinstance(report_selector, Mapping):
         raise SourceProfileError(
             "SOURCE_PROFILE_INVALID",
-            "source profile.capture.report_selector 必须是对象",
+            "source profile.capture_policy.report_selector 必须是对象",
         )
     _reject_unknown(report_selector, {"mode", "report_ids"}, "report_selector")
     report_mode = str(report_selector.get("mode", "")).strip()
@@ -259,11 +218,11 @@ def _validate_v1_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             "report_selector.mode 必须是 all 或 include",
         )
 
-    filters = capture.get("filters")
+    filters = capture_policy.get("filters")
     if not isinstance(filters, Mapping):
         raise SourceProfileError(
             "SOURCE_PROFILE_INVALID",
-            "source profile.capture.filters 必须是对象",
+            "source profile.capture_policy.filters 必须是对象",
         )
     _reject_unknown(filters, {"mode", "where"}, "filters")
     filter_mode = str(filters.get("mode", "")).strip()
@@ -320,25 +279,17 @@ def _validate_v1_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             "filters.mode=explicit 时至少需要一个 where",
         )
     max_items = _positive_int(
-        capture.get("max_items_per_report"),
-        "capture.max_items_per_report",
+        capture_policy.get("max_items_per_report"),
+        "capture_policy.max_items_per_report",
     )
-
-    routine = _validate_routine(profile.get("routine"))
-
-    return {
-        "schema_version": PROFILE_SCHEMA_V1,
-        "source_type": source_type,
-        "source_uid": source_uid,
-        "source_url": source_url,
-        "title": title,
-        "coordinates": {
+    return (
+        {
             "region": region,
             "app_id": app_id,
             "dashboard_id": dashboard_id,
             "sheet_id": sheet_id,
         },
-        "capture": {
+        {
             "report_selector": {
                 "mode": report_mode,
                 "report_ids": report_ids,
@@ -349,8 +300,7 @@ def _validate_v1_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             },
             "max_items_per_report": max_items,
         },
-        "routine": routine,
-    }
+    )
 
 
 def _required_text(value: Any, field: str) -> str:
@@ -510,7 +460,13 @@ def _validate_v2_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             "SOURCE_PROFILE_INVALID",
             "source profile.capture_policy 必须是对象",
         )
-    if source_type == "meego":
+    if source_type == "aeolus":
+        normalized_selector, normalized_policy = _validate_aeolus_v2(
+            source_uid=source_uid,
+            selector=selector,
+            capture_policy=capture_policy,
+        )
+    elif source_type == "meego":
         normalized_selector, normalized_policy = _validate_meego_v2(
             source_uid=source_uid,
             selector=selector,
@@ -576,13 +532,15 @@ def validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
     _reject_credentials(profile)
     schema_version = profile.get("schema_version")
     if schema_version == PROFILE_SCHEMA_V1:
-        return _validate_v1_profile(profile)
+        raise SourceProfileError(
+            "SOURCE_PROFILE_MIGRATION_REQUIRED",
+            "检测到旧版 byteworker-source-profile/v1，请先运行 `bin/byteworker doctor migrate` 迁移到 v2",
+        )
     if schema_version == PROFILE_SCHEMA_V2:
         return _validate_v2_profile(profile)
     raise SourceProfileError(
         "SOURCE_PROFILE_INVALID",
-        "source profile schema_version 必须是 "
-        + " 或 ".join(sorted(PROFILE_SCHEMAS)),
+        f"source profile schema_version 必须是 {PROFILE_SCHEMA_V2}",
     )
 
 
@@ -754,17 +712,20 @@ def _restore(path: Path, content: bytes | None) -> None:
         _atomic_write(path, content)
 
 
-def save_profile(
+def save_profiles(
     kb: Path,
-    profile: Mapping[str, Any],
+    profiles: list[Mapping[str, Any]],
     *,
     skill_root: Path,
     now: datetime | None = None,
-) -> dict[str, Any]:
-    """Atomically save one KB profile, rebuild INDEX, and create a local commit."""
+    acquire_lock: bool = True,
+) -> list[dict[str, Any]]:
+    """Atomically save one or more KB profiles in a single INDEX rebuild and Git commit."""
     kb = kb.resolve()
     skill_root = skill_root.resolve()
-    normalized = validate_profile(profile)
+    if not profiles:
+        return []
+    normalized_list = [validate_profile(profile) for profile in profiles]
     if not (kb / ".git").is_dir():
         raise SourceProfileError(
             "SOURCE_PROFILE_KB_INVALID",
@@ -780,16 +741,26 @@ def save_profile(
             "SOURCE_PROFILE_GIT_DIRTY",
             "知识库已有暂存变更，拒绝混入 source profile commit",
         )
-    relative = profile_relative_path(normalized)
-    target = kb / relative
-    payload = _canonical_bytes(normalized) + b"\n"
-    if target.is_file() and target.read_bytes() == payload:
-        return {
-            "status": "noop",
-            "source_uid": normalized["source_uid"],
-            "profile_path": str(relative),
-            "profile_revision": profile_revision(normalized),
-        }
+
+    pending: list[tuple[dict[str, Any], Path, Path, bytes]] = []
+    noop_results: dict[str, dict[str, Any]] = {}
+    for normalized in normalized_list:
+        relative = profile_relative_path(normalized)
+        target = kb / relative
+        payload = _canonical_bytes(normalized) + b"\n"
+        if target.is_file() and target.read_bytes() == payload:
+            noop_results[normalized["source_uid"]] = {
+                "status": "noop",
+                "source_uid": normalized["source_uid"],
+                "profile_path": str(relative),
+                "profile_revision": profile_revision(normalized),
+            }
+        else:
+            pending.append((normalized, relative, target, payload))
+
+    if not pending:
+        return [noop_results[item["source_uid"]] for item in normalized_list]
+
     if now is None:
         now = datetime.now(ZoneInfo("Asia/Shanghai"))
     index_path = kb / "INDEX.md"
@@ -799,7 +770,7 @@ def save_profile(
         / now.strftime("%Y-%m")
         / (now.strftime("%Y-%m-%d") + ".md")
     )
-    target_paths = [target, index_path, journal_path]
+    target_paths = list(dict.fromkeys([*(item[2] for item in pending), index_path, journal_path]))
     relative_paths = [str(path.relative_to(kb)) for path in target_paths]
     overlap = sorted(_dirty_paths(kb) & set(relative_paths))
     if overlap:
@@ -808,18 +779,18 @@ def save_profile(
             "source profile 目标已有未提交修改: " + ", ".join(overlap),
         )
 
-    with kb_write_lock(kb):
+    def _commit_pending() -> str:
         if _run_git(kb, ["diff", "--cached", "--name-only"]).stdout.splitlines():
             raise SourceProfileError(
                 "SOURCE_PROFILE_GIT_DIRTY",
                 "获取锁后发现知识库已有暂存变更，拒绝继续",
             )
-        overlap = sorted(_dirty_paths(kb) & set(relative_paths))
-        if overlap:
+        locked_overlap = sorted(_dirty_paths(kb) & set(relative_paths))
+        if locked_overlap:
             raise SourceProfileError(
                 "SOURCE_PROFILE_GIT_DIRTY",
                 "获取锁后发现 source profile 目标已有未提交修改: "
-                + ", ".join(overlap),
+                + ", ".join(locked_overlap),
             )
         snapshots = {
             path: path.read_bytes() if path.exists() else None
@@ -831,7 +802,8 @@ def save_profile(
         )
         staged = False
         try:
-            _atomic_write(target, payload)
+            for _, _, target, payload in pending:
+                _atomic_write(target, payload)
             rebuild = subprocess.run(
                 [
                     sys.executable,
@@ -858,12 +830,13 @@ def save_profile(
             )
             if journal and not journal.endswith("\n"):
                 journal += "\n"
-            title = normalized["title"].replace("\n", " ")
-            journal += (
-                f"- {now:%H:%M} source-profile {title} | "
-                f"source_uid={normalized['source_uid']} | "
-                f"revision={profile_revision(normalized)}\n"
-            )
+            for normalized, _, _, _ in pending:
+                title = normalized["title"].replace("\n", " ")
+                journal += (
+                    f"- {now:%H:%M} source-profile {title} | "
+                    f"source_uid={normalized['source_uid']} | "
+                    f"revision={profile_revision(normalized)}\n"
+                )
             _atomic_write(journal_path, journal.encode("utf-8"))
             check = _run_git(
                 kb,
@@ -894,15 +867,14 @@ def save_profile(
                     "SOURCE_PROFILE_GIT_ERROR",
                     "source profile 事务没有产生可提交变更",
                 )
-            _run_git(
-                kb,
-                [
-                    "commit",
-                    "-m",
-                    f"configure source {normalized['source_type']}",
-                ],
+            source_types = sorted({item[0]["source_type"] for item in pending})
+            commit_msg = (
+                f"configure source {source_types[0]}"
+                if len(source_types) == 1
+                else "configure sources " + ", ".join(source_types)
             )
-            commit = _run_git(kb, ["rev-parse", "HEAD"]).stdout.strip()
+            _run_git(kb, ["commit", "-m", commit_msg])
+            return _run_git(kb, ["rev-parse", "HEAD"]).stdout.strip()
         except Exception:
             if staged:
                 if git_index_snapshot is None:
@@ -915,13 +887,40 @@ def save_profile(
             for path, content in snapshots.items():
                 _restore(path, content)
             raise
-    return {
-        "status": "committed",
-        "source_uid": normalized["source_uid"],
-        "profile_path": str(relative),
-        "profile_revision": profile_revision(normalized),
-        "routine": normalized["routine"],
-        "commit": commit,
-        "index_rebuilt": True,
-        "journal": str(journal_path.relative_to(kb)),
+
+    if acquire_lock:
+        with kb_write_lock(kb):
+            commit = _commit_pending()
+    else:
+        commit = _commit_pending()
+
+    committed_by_uid = {
+        normalized["source_uid"]: {
+            "status": "committed",
+            "source_uid": normalized["source_uid"],
+            "profile_path": str(relative),
+            "profile_revision": profile_revision(normalized),
+            "routine": normalized["routine"],
+            "commit": commit,
+            "index_rebuilt": True,
+            "journal": str(journal_path.relative_to(kb)),
+        }
+        for normalized, relative, _, _ in pending
     }
+    return [
+        committed_by_uid[item["source_uid"]]
+        if item["source_uid"] in committed_by_uid
+        else noop_results[item["source_uid"]]
+        for item in normalized_list
+    ]
+
+
+def save_profile(
+    kb: Path,
+    profile: Mapping[str, Any],
+    *,
+    skill_root: Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically save one KB profile, rebuild INDEX, and create a local commit."""
+    return save_profiles(kb, [profile], skill_root=skill_root, now=now)[0]

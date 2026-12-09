@@ -73,11 +73,11 @@ class CommandRegistryTests(unittest.TestCase):
         }
         self.assertEqual(expected, facade_entrypoints())
 
-    def test_manifest_hides_tombstone_by_default(self):
+    def test_manifest_excludes_removed_inbox_command(self):
         visible = command_manifest()
         all_commands = command_manifest(include_hidden=True)
         self.assertNotIn("inbox", {item["name"] for item in visible["commands"]})
-        self.assertIn("inbox", {item["name"] for item in all_commands["commands"]})
+        self.assertNotIn("inbox", {item["name"] for item in all_commands["commands"]})
         self.assertEqual(len(visible["commands"]), visible["count"])
         self.assertIn("digest", visible["namespaces"])
         self.assertIn("kb", visible["namespaces"])
@@ -149,8 +149,8 @@ class CommandRegistryTests(unittest.TestCase):
                 self.assertIn(name, result.stdout)
         self.assertNotIn("  inbox ", result.stdout)
 
-    def test_native_and_tombstone_help_is_read_only(self):
-        for name in ("deps", "run", "runtime-reset", "inbox", "lark", "meegle"):
+    def test_native_help_is_read_only(self):
+        for name in ("deps", "run", "runtime-reset", "lark", "meegle"):
             with self.subTest(command=name):
                 result = self.run_launcher(name, "--help")
                 self.assertEqual(0, result.returncode, result.stderr)

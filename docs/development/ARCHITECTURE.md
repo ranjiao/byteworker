@@ -515,9 +515,8 @@ IM 提交标记可以重放完整验收状态；报告只投影已验收事件�
 recovery 租约只提供最新的近期 IM 缺口，超龄部分保留为未覆盖历史。调度器淘汰超龄报告依赖，
 让当前周期重新评估覆盖。IM 批次提交与提交标记重放均保持时间游标单调；补跑只结清实际覆盖。
 
-I7 后独立 Inbox 不再是 workflow：旧 scanner、writer、模板、context intent 和 route manifest
-条目均已删除。`bin/inbox.py` 只是一个 major 版本的无副作用 tombstone，只输出
-`INBOX_REMOVED`，不得读取 IM、Dreaming state 或 KB。明确的单次 IM 分析进入 Dreaming
+I7 后独立 Inbox 已彻底移除：旧 scanner、writer、模板、context intent、route manifest
+以及原 `bin/inbox.py` tombstone 均已删除。明确的单次 IM 分析进入 Dreaming
 foreground `process once`，持续处理进入显式 IM grant。新 KB 不创建 `reports/im/`；历史目录
 由 doctor 只读识别，`kb_mutation` 显式拒绝该路径；任何升级、扫描或 Dreaming 流程都不得改写
 或删除其内容。
@@ -1028,7 +1027,7 @@ Bundle”误认为“也必须有同形态网络 capture”：
 | 能力 | 当前来源 | 边界 |
 |---|---|---|
 | operation | `meego`、`feishu_base`、`aeolus`、`feishu_chat` | 前三类提供结构化 auth/inspect/capture；群聊用 Profile 包装 `pull-chat.sh` 完整分页 |
-| Profile | `meego`、`feishu_base`、`feishu_chat`、`feishu_doc`、`feishu_wiki`；兼容 `aeolus` v1 | Base/Chat/Doc/Meego/Wiki 使用 v2；Wiki 仅描述监控子树；Aeolus 保留 v1 |
+| Profile | `aeolus`、`meego`、`feishu_base`、`feishu_chat`、`feishu_doc`、`feishu_wiki` | 全部统一为 `byteworker-source-profile/v2`；历史 Aeolus v1 Profile 通过 `doctor migrate` 一次性迁移 |
 | Bundle adapter | `meego`、`feishu_base`、`aeolus`、`feishu_chat`、`feishu_doc`、`feishu_minutes`、`web`、`local_md` | 所有单来源统一输出 `SourceBundle v2` |
 
 - 风神 adapter 从本机地址配置读取看板根地址与 Passport 交换端点；看板校验和全部 HTTP 请求复用同一配置。
@@ -1053,7 +1052,7 @@ Bundle”误认为“也必须有同形态网络 capture”：
 - 报告周期日历发现复用上述复合编排：Calendar 只负责完整枚举 accepted event 和提供 event
   元信息，纪要 / 共享文档分别进入 `feishu_doc` Bundle，妙记 transcript 进入
   `feishu_minutes` Bundle。该通道没有 Profile，也不能把 Calendar 响应伪造成 raw / Bundle。
-- `source_capture.py` 暂时是结构化来源兼容实现，不应继续吸收
+- `source_capture.py` 已按 provider 拆分为 `source_capture_common.py`、`source_capture_meego.py`、`source_capture_base.py`、`source_capture_aeolus.py`，主文件仅保留 diff/IO 与兼容 re-export，不应继续吸收新 provider 逻辑。
   transaction/query/CLI 分支。
 
 #### 4.3.1 最终领域模型
@@ -1718,19 +1717,12 @@ Digest 设置按 Source Profile 的 `routine.enabled` 展示定期清单。移�
 浏览器的 `viewer/settings-save.js` 收集表单、生成字段差量并串行发送 PATCH。切页和关闭先等待保存；
 失败时允许重试或明确放弃。页面保留渲染和事件绑定，保存控制器通过回调更新界面。
 
-settings façade 持有共享 KB 写锁和 Dreaming 状态锁，在权限受限的系统临时目录上调用既有
-writer，先完成整个 patch 的校验与准备，再发布变化文件；失败按原始字节回滚。
-暂存范围限定为 viewer.json、Dreaming state.json；IM 撤权时的 spool/batches、finding-history.jsonl、
-findings.json，以及 IM grant 更新时 state 引用的 actions/<id>.json。迁移只发布新生成的
-migrations/state-v1-*.json，不复制历史备份、日志或报告。
-context.md、state/report_automation.json 和 sources/*.json 是聚合视图/校验的读取依赖。
-非空 Source patch 另暂存 INDEX.md、固定为操作开始日期的 journal/YYYY-MM/YYYY-MM-DD.md，
-以及 .git/HEAD、index、当前分支 ref 与对应 HEAD/分支 reflog。影子 Git 通过只读 alternates
-访问原对象库，禁用 hooks、签名与自动维护；只发布新对象、当前 ref/reflog、index 和
-COMMIT_EDITMSG，不复制 .git 历史、其它 refs 或配置。knowledge/raw_data 仅在 Source patch
-时作为索引重建器的只读输入链接，不复制内容。符号链接检查仅针对暂存/发布的路径及其祖先，
+settings façade 持有共享 KB 写锁和 Dreaming 状态锁，先预校验 `sources` patch，
+再在权限受限的系统临时目录上准备本地偏好（`state/viewer.json`、`state/dreaming/*`，不进 Git）。
+校验全部通过后，先原子落盘本地偏好文件，再对有变更的 `sources/*.json` 直接调用
+`source_profiles.save_profiles` 执行原生单次 Git 原子提交；任一环节失败时逆序回滚本地偏好文件，
+不再构造或回写影子 `.git` 目录。符号链接检查仅针对暂存/发布的路径及其祖先，
 不遍历或拒绝 KB 其它位置的链接。
-此策略不引入新的持久化 schema；不提供进程崩溃恢复或跨文件读快照隔离。
 前端按编辑 revision 串行保存改动的设置字段，切页/关闭等待队列完成；失败时显示包含错误的放弃修改确认，
 取消则保留编辑和错误并阻止导航，确认则清除待保存草稿和错误并继续；
 较早请求成功不得清除较新编辑。

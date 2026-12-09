@@ -79,7 +79,7 @@ def meego_profile():
 def aeolus_profile():
     return validate_profile(
         {
-            "schema_version": "byteworker-source-profile/v1",
+            "schema_version": "byteworker-source-profile/v2",
             "source_type": "aeolus",
             "source_uid": "aeolus:cn:101:202:303",
             "source_url": (
@@ -87,13 +87,13 @@ def aeolus_profile():
                 "?appId=101&sheetId=303"
             ),
             "title": "示例图表甲",
-            "coordinates": {
+            "selector": {
                 "region": "cn",
                 "app_id": 101,
                 "dashboard_id": 202,
                 "sheet_id": 303,
             },
-            "capture": {
+            "capture_policy": {
                 "report_selector": {"mode": "include", "report_ids": [401]},
                 "filters": {"mode": "dashboard", "where": []},
                 "max_items_per_report": 500,

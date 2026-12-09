@@ -36,7 +36,7 @@ def profile(
     report_ids = list(report_ids or [])
     where = list(where or [])
     return {
-        "schema_version": "byteworker-source-profile/v1",
+        "schema_version": "byteworker-source-profile/v2",
         "source_type": "aeolus",
         "source_uid": f"aeolus:cn:{app_id}:{dashboard_id}:{sheet_id}",
         "source_url": (
@@ -44,13 +44,13 @@ def profile(
             f"?appId={app_id}&sheetId={sheet_id}"
         ),
         "title": f"Dashboard {dashboard_id} / Sheet {sheet_id}",
-        "coordinates": {
+        "selector": {
             "region": "cn",
             "app_id": app_id,
             "dashboard_id": dashboard_id,
             "sheet_id": sheet_id,
         },
-        "capture": {
+        "capture_policy": {
             "report_selector": {
                 "mode": "include" if report_ids else "all",
                 "report_ids": report_ids,
@@ -239,19 +239,19 @@ class SourceProfileTests(unittest.TestCase):
         self.assertNotEqual(profile_relative_path(first), profile_relative_path(second))
         self.assertEqual(
             [401],
-            first["capture"]["report_selector"]["report_ids"],
+            first["capture_policy"]["report_selector"]["report_ids"],
         )
         self.assertEqual(
             [402, 403],
-            second["capture"]["report_selector"]["report_ids"],
+            second["capture_policy"]["report_selector"]["report_ids"],
         )
         self.assertEqual(
             ["CN"],
-            first["capture"]["filters"]["where"][0]["val"],
+            first["capture_policy"]["filters"]["where"][0]["val"],
         )
         self.assertEqual(
             ["2026-07"],
-            second["capture"]["filters"]["where"][0]["val"],
+            second["capture_policy"]["filters"]["where"][0]["val"],
         )
         with tempfile.TemporaryDirectory() as temporary:
             kb = Path(temporary)
@@ -269,16 +269,16 @@ class SourceProfileTests(unittest.TestCase):
             self.assertEqual({first["source_uid"], second["source_uid"]}, set(loaded))
             self.assertEqual(
                 [401],
-                loaded[first["source_uid"]]["capture"]["report_selector"]["report_ids"],
+                loaded[first["source_uid"]]["capture_policy"]["report_selector"]["report_ids"],
             )
             self.assertEqual(
                 ["2026-07"],
-                loaded[second["source_uid"]]["capture"]["filters"]["where"][0]["val"],
+                loaded[second["source_uid"]]["capture_policy"]["filters"]["where"][0]["val"],
             )
 
     def test_profile_rejects_credentials_anywhere(self):
         value = profile()
-        value["capture"]["token"] = "secret"
+        value["capture_policy"]["token"] = "secret"
         with self.assertRaises(SourceProfileError) as caught:
             validate_profile(value)
         self.assertEqual(

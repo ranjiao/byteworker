@@ -224,10 +224,9 @@ class SettingsFacadeTests(unittest.TestCase):
                 snapshots = stage(live, staged, patch, now)
                 self.assertNotIn(Path("raw_data/unrelated.bin"), snapshots)
                 self.assertNotIn(Path(".git/objects/unrelated-large.bin"), snapshots)
-                self.assertTrue((staged / "raw_data").is_symlink())
-                self.assertTrue((staged / "knowledge").is_symlink())
-                self.assertFalse((staged / ".git/objects/unrelated-large.bin").exists())
-                self.assertFalse((staged / ".git/packed-refs").exists())
+                self.assertFalse((staged / "raw_data").exists())
+                self.assertFalse((staged / "knowledge").exists())
+                self.assertFalse((staged / ".git").exists())
                 return snapshots
             targets = [kb / profile_relative_path(first), kb / profile_relative_path(second),
                        kb / "INDEX.md", kb / ".git/index", kb / ".git/HEAD",

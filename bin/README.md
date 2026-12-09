@@ -132,7 +132,6 @@ cd "$BYTEWORKER_ROOT"
 | `context.py` | Agent / 自动化 | 按 intent 读取有限 context 投影 | 只读 |
 | `dashboard.py` | Agent / 自动化 | 按需生成看板或读取报表共用的手动设置 | 只读 |
 | `semantic.py` | Agent / 自动化 | 校验 IM 等结构化语义决定 | 只读临时结果 |
-| `inbox.py` | 兼容调用方 | 已移除 Inbox 的稳定 tombstone | 只输出 `INBOX_REMOVED`，无业务副作用 |
 | `pull_doc_comments.py` | Agent / 维护者 | 拉取飞书文档全部评论和回复 | 只向 stdout 输出 JSON |
 | `pull-chat.sh` | Agent / 维护者 | 拉取群聊窗口逐字稿和 locator | 写临时或显式输出文件 |
 | `resolve-users.sh` | Agent / 维护者 | open_id 批量解析为身份与当前通讯录画像 | 只读外部通讯录 |
@@ -948,17 +947,6 @@ Dreaming 启用前先用 `configure` 选择 process 的 `interval`、`daily_time
 `process digest-prepare` 是只准备清单的兼容入口。完成后使用 `process digest-record/digest-complete`：
 runner 仍逐源执行普通 digest，Dreaming 只快照来源、核验 `committed/noop` 或 Wiki 完整扫描
 回执，并在全部完成后推进报告 coverage checkpoint。
-
-### `inbox.py`
-
-独立 Inbox 已移除。该入口只为一个 major 版本内的旧调用方返回稳定
-`INBOX_REMOVED`，不读取参数、IM、Dreaming state 或 KB，也不创建文件。IM 单次分析使用
-`dreaming process once --source im`，持续处理使用显式 Dreaming grant。
-- 召回：`--no-chat-list`、`--no-search`、`--queryless-search`、`--no-context-search`
-- 提示：`--no-first-run-notice`、`--no-repeat-run-notice`
-- `--dry-run`：只展示时间窗、关键词、context 词表和预算，不调用 `lark-cli`
-
-该命令较重，默认建议一天最多运行一次。
 
 ## 11. 知识库维护命令
 

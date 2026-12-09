@@ -197,9 +197,9 @@ class AeolusCaptureTests(unittest.TestCase):
         )
         self.assertEqual(
             [401],
-            profile["capture"]["report_selector"]["report_ids"],
+            profile["capture_policy"]["report_selector"]["report_ids"],
         )
-        self.assertEqual("explicit", profile["capture"]["filters"]["mode"])
+        self.assertEqual("explicit", profile["capture_policy"]["filters"]["mode"])
         self.assertEqual("weekly", profile["routine"]["cadence"])
 
         result = capture_aeolus_from_profile(client=client, profile=profile)

@@ -18,6 +18,7 @@ if str(LIB_DIR) not in sys.path:
 from doctor import render_text, scan  # noqa: E402
 from digest_feedback import export_bundle, feedback_draft  # noqa: E402
 from digest_run_log import DigestRunError  # noqa: E402
+from kb_migrate import migrate_kb  # noqa: E402
 import operation_trace as trace  # noqa: E402
 from support_feedback import generate  # noqa: E402
 from update_postflight import run_postflight  # noqa: E402
@@ -42,11 +43,14 @@ def parser() -> argparse.ArgumentParser:
         description="检查知识库兼容性，或从本地技术回执生成反馈草稿和诊断包。"
     )
     sub = result.add_subparsers(dest="command", required=True)
-    for name in ("scan", "fix", "feedback", "bundle", "trace-start", "trace-finish", "trace-list"):
+    for name in ("scan", "fix", "migrate", "feedback", "bundle", "trace-start", "trace-finish", "trace-list"):
         command = sub.add_parser(name)
         command.add_argument("--kb", default="", help="知识库目录；默认读取 .kbconfig")
         command.add_argument("--format", choices=("text", "json"), default="text",
-                             help="报告格式" if name in {"scan", "fix"} else argparse.SUPPRESS)
+                             help="报告格式" if name in {"scan", "fix", "migrate"} else argparse.SUPPRESS)
+        if name == "migrate":
+            command.add_argument("--dry-run", action="store_true", help="预演迁移，不写回")
+            continue
         if name in {"feedback", "bundle", "trace-finish"}:
             command.add_argument("--run-id", required=name == "trace-finish", help="运行或诊断编号")
         if name in {"trace-start", "trace-list"}:
@@ -104,6 +108,21 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(json.dumps(data, ensure_ascii=False))
         return 0
+
+    if args.command == "migrate":
+        try:
+            kb = resolve_kb(args.kb)
+            data = migrate_kb(kb, skill_root=SKILL_ROOT, dry_run=args.dry_run)
+        except Exception as exc:
+            print(f"doctor migrate 错误: {exc}", file=sys.stderr)
+            return 1
+        if args.format == "json":
+            sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        else:
+            print(f"byteworker · doctor migrate ({data['status']})")
+            for item in data["actions"]:
+                print(f"- {item['kind']}: {item['status']}")
+        return 1 if data["status"] == "failed" else 0
 
     try:
         kb = resolve_kb(args.kb)

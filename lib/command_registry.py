@@ -200,7 +200,7 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
         "doctor", "扫描或修复知识库兼容性问题，或准备反馈", "knowledge", "facade",
         "agent", "public", "stable", "mixed", "byteworker-cli/v1",
         "references/doctor.md", entrypoint="doctor.py",
-        operations=("scan", "fix", "feedback", "bundle", "trace-start", "trace-finish", "trace-list"),
+        operations=("scan", "fix", "migrate", "feedback", "bundle", "trace-start", "trace-finish", "trace-list"),
         attention_exit_codes=(2,),
     ),
     CommandSpec(
@@ -237,11 +237,6 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
         "run", "在统一 runtime 中执行受控 helper", "maintainer", "launcher",
         "maintainer", "advanced", "stable", "arbitrary-exec", "passthrough",
         "references/machine-protocol.md", usage="byteworker run <command> [arguments...]",
-    ),
-    CommandSpec(
-        "inbox", "已移除的 Inbox 兼容入口", "compatibility", "facade",
-        "compatibility", "hidden", "tombstone", "none", "byteworker-cli/v1",
-        "references/help.md", entrypoint="inbox.py",
     ),
 )
 
@@ -288,6 +283,7 @@ if len(_ALIAS_BY_PATH) != len(COMMAND_ALIASES):
 LEAF_METADATA = {
     ("doctor", "scan"): {"side_effect": "none"},
     ("doctor", "fix"): {"side_effect": "kb-write"},
+    ("doctor", "migrate"): {"side_effect": "kb-write"},
     ("doctor", "feedback"): {"side_effect": "none", "docs": "references/digest-feedback.md"},
     ("doctor", "bundle"): {"side_effect": "temp-write", "docs": "references/digest-feedback.md"},
     ("digest-flow", "document-scope"): {"docs": "references/dreaming-routine.md"},
