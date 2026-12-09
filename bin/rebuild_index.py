@@ -253,20 +253,11 @@ def render_raw_sections(kb):
     return out, len(routine), len(chats), pending, failed
 
 
-def main():
-    if len(sys.argv) < 2:
-        print("用法: rebuild_index.py <kb_dir> [--dry-run]", file=sys.stderr)
-        sys.exit(1)
-
-    kb = sys.argv[1]
-    dry_run = "--dry-run" in sys.argv
-
+def rebuild_index_file(kb: str, *, dry_run: bool = False) -> tuple[str, dict, int, int, int, int, list[str]]:
     if not os.path.isdir(kb):
-        print("错误: 知识库数据目录不存在: %s" % kb, file=sys.stderr)
-        sys.exit(1)
+        raise ValueError("知识库数据目录不存在: %s" % kb)
     if not os.path.isdir(os.path.join(kb, "knowledge")):
-        print("错误: %s 下没有 knowledge/, 似乎不是知识库数据目录" % kb, file=sys.stderr)
-        sys.exit(1)
+        raise ValueError("%s 下没有 knowledge/, 似乎不是知识库数据目录" % kb)
 
     doc = [
         "# 知识库索引",
@@ -286,13 +277,31 @@ def main():
     doc.extend(raw_section)
 
     output = "\n".join(doc).rstrip() + "\n"
-    if dry_run:
-        sys.stdout.write(output)
-    else:
+    if not dry_run:
         tmp = os.path.join(kb, "INDEX.md.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(output)
         os.replace(tmp, os.path.join(kb, "INDEX.md"))
+    return output, counts, routine_count, chat_count, pending_count, failed_count, malformed
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("用法: rebuild_index.py <kb_dir> [--dry-run]", file=sys.stderr)
+        sys.exit(1)
+
+    kb = sys.argv[1]
+    dry_run = "--dry-run" in sys.argv
+    try:
+        output, counts, routine_count, chat_count, pending_count, failed_count, malformed = rebuild_index_file(
+            kb, dry_run=dry_run
+        )
+    except ValueError as exc:
+        print("错误: %s" % exc, file=sys.stderr)
+        sys.exit(1)
+
+    if dry_run:
+        sys.stdout.write(output)
 
     label = "(dry-run, 不写回)" if dry_run else ""
     print("byteworker · INDEX 重建%s" % label, file=sys.stderr)

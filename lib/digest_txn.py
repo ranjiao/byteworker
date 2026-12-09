@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 from constants import NODE_ID_PREFIXES, NODE_TYPES
 from frontmatter import markdown_structure_issues, parse_file, parse_frontmatter
+from index_rebuild import rebuild_index as rebuild_index_in_process
 from kb_write_txn import kb_write_lock
 from node_patch import NodePatchError, apply_node_patch, sync_frontmatter_links
 from provenance import (
@@ -1909,17 +1910,10 @@ def _rollback_digest(
 
 
 def _rebuild_index(skill_root: Path, kb: Path) -> None:
-    script = skill_root / "bin" / "rebuild_index.py"
-    completed = subprocess.run(
-        [sys.executable, str(script), str(kb)],
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    if completed.returncode != 0:
-        raise DigestTxnError(
-            "INDEX 重建失败: " + (completed.stderr.strip() or completed.stdout.strip())
-        )
+    try:
+        rebuild_index_in_process(kb, skill_root=skill_root)
+    except Exception as exc:
+        raise DigestTxnError(f"INDEX 重建失败: {exc}") from exc
 
 
 def _validate_written_nodes(result: ValidationResult) -> None:

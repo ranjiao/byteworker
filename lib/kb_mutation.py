@@ -26,6 +26,7 @@ from dashboard_settings import (
     settings_markdown,
 )
 from frontmatter import markdown_structure_issues, parse_frontmatter
+from index_rebuild import rebuild_index as rebuild_index_in_process
 from kb_write_txn import (
     atomic_write,
     kb_write_lock,
@@ -746,24 +747,10 @@ def execute_mutation(
                     raise MutationError("DASHBOARD_MIGRATION_MISMATCH", "迁移后读取的设置与已校验候选不符")
                 result.retire_dashboard.unlink()
             if result.rebuild_index:
-                rebuilt = subprocess.run(
-                    [
-                        sys.executable,
-                        str(skill_root / "bin" / "rebuild_index.py"),
-                        str(kb),
-                    ],
-                    text=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    check=False,
-                )
-                if rebuilt.returncode != 0:
-                    raise MutationError(
-                        "KB_MUTATION_INDEX_ERROR",
-                        rebuilt.stderr.strip()
-                        or rebuilt.stdout.strip()
-                        or "INDEX 重建失败",
-                    )
+                try:
+                    rebuild_index_in_process(kb, skill_root=skill_root)
+                except Exception as exc:
+                    raise MutationError("KB_MUTATION_INDEX_ERROR", str(exc)) from exc
             journal = result.plan["journal"]
             atomic_write(
                 journal_path,

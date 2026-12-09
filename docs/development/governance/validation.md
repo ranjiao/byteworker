@@ -1,6 +1,19 @@
 # 本地验证
 
-运行这些检查需要 Git、Node、Bash 和 Python 3.10+。在临时虚拟环境中安装与 CI 同版本区间的覆盖率工具。
+运行这些检查需要 Git、Node、Bash 和 Python 3.10+。推荐优先使用内置并行分层测试入口：
+
+```sh
+# 日常快速验证（纯单元与轻量契约，约 5 秒）
+python3 tests/run_tests.py --fast
+
+# 全量并行测试（约 15 秒）
+python3 tests/run_tests.py
+
+# 全量并行 + 分支覆盖率门禁（约 25 秒）
+uv run --with 'coverage>=7.10,<8' python3 tests/run_tests.py --coverage
+```
+
+也可沿用标准串行 `unittest discover` 命令（CI 等价校验）：
 
 ```sh
 python3 -m venv /tmp/byteworker-test-venv

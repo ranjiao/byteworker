@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from credential_safety import credential_url_fields, is_credential_field
+from index_rebuild import rebuild_index as rebuild_index_in_process
 from kb_write_txn import kb_write_lock
 from source_profile_contract import SourceProfileError
 
@@ -804,24 +805,10 @@ def save_profiles(
         try:
             for _, _, target, payload in pending:
                 _atomic_write(target, payload)
-            rebuild = subprocess.run(
-                [
-                    sys.executable,
-                    str(skill_root / "bin" / "rebuild_index.py"),
-                    str(kb),
-                ],
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-            if rebuild.returncode != 0:
-                raise SourceProfileError(
-                    "SOURCE_PROFILE_INDEX_ERROR",
-                    rebuild.stderr.strip()
-                    or rebuild.stdout.strip()
-                    or "INDEX 重建失败",
-                )
+            try:
+                rebuild_index_in_process(kb, skill_root=skill_root)
+            except Exception as exc:
+                raise SourceProfileError("SOURCE_PROFILE_INDEX_ERROR", str(exc)) from exc
             existing_journal = snapshots[journal_path]
             journal = (
                 existing_journal.decode("utf-8")
