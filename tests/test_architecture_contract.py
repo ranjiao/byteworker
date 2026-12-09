@@ -41,12 +41,13 @@ class ArchitectureContractTests(unittest.TestCase):
             "dreaming_batch", "dreaming_analysis", "dreaming_consolidation", "dreaming_process",
             "dreaming_digest", "dreaming_digest_receipts", "dreaming_digest_completion", "dreaming_schedule",
             "dreaming_action_policy", "dreaming_action_ledger", "dreaming_reports",
-            "report_owner", "dreaming_evaluation", "dreaming_scheduler",
+            "report_owner", "dreaming_evaluation", "dreaming_control", "dreaming_scheduler",
         )
         for module in modules:
             with self.subTest(module=module):
                 self.assertFalse(imports(f"lib/{module}.py") & {"digest_txn", "kb_query"})
         self.assertNotIn("report_automation", imports("lib/dreaming_scheduler.py"))
+        self.assertNotIn("report_automation", imports("lib/dreaming_control.py"))
 
 
 if __name__ == "__main__":

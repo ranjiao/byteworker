@@ -13,7 +13,11 @@ class ProvenanceContractTests(unittest.TestCase):
         self.assertIn("[E1]", skill)
 
     def test_viewer_exposes_primary_and_fact_sources(self):
-        viewer = (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+        viewer = (
+            (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+            + "\n"
+            + (ROOT / "viewer/viewer.css").read_text(encoding="utf-8")
+        )
         self.assertIn("resolveNodePrimarySource", viewer)
         self.assertIn("打开主要来源", viewer)
         self.assertIn("enhanceEvidenceLinks", viewer)
@@ -35,7 +39,11 @@ class ProvenanceContractTests(unittest.TestCase):
         self.assertIn("kbArchiveHref", viewer)
 
     def test_viewer_info_section_does_not_treat_time_as_a_wide_key(self):
-        viewer = (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+        viewer = (
+            (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+            + "\n"
+            + (ROOT / "viewer/viewer.css").read_text(encoding="utf-8")
+        )
         self.assertIn("ci > 0 && ci <= 24", viewer)
         self.assertIn("isTimePrefix", viewer)
         self.assertIn('class="sx-kv-full"', viewer)

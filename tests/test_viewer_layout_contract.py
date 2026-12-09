@@ -8,7 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class ViewerLayoutContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.viewer = (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+        cls.viewer = (
+            (ROOT / "viewer/index.html").read_text(encoding="utf-8")
+            + "\n"
+            + (ROOT / "viewer/viewer.css").read_text(encoding="utf-8")
+        )
 
     def test_structured_sections_share_a_body_baseline(self):
         self.assertIn("padding-left: 30px;", self.viewer)

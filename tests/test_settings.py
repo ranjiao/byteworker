@@ -372,6 +372,25 @@ class SettingsFacadeTests(unittest.TestCase):
         self.assertEqual("ou_ranjiao", delivery["lark_recipient_id"])
         resolve.assert_called_once_with("ranjiao")
 
+    def test_update_settings_can_enable_and_disable_dreaming(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            kb = self.make_kb(Path(temporary))
+            enabled = update_settings(
+                kb,
+                {
+                    "dreaming": {
+                        "enabled": True,
+                        "timezone": "Asia/Shanghai",
+                        "acknowledge_runtime": True,
+                        "acknowledge_tour": True,
+                        "acknowledge_plan": True,
+                    }
+                },
+            )
+            self.assertTrue(enabled["dreaming"]["enabled"])
+            disabled = update_settings(kb, {"dreaming": {"enabled": False}})
+            self.assertFalse(disabled["dreaming"]["enabled"])
+
 
 class ViewerSettingsApiTests(unittest.TestCase):
     def make_kb(self, root: Path) -> Path:
@@ -475,6 +494,12 @@ class ViewerSettingsApiTests(unittest.TestCase):
                     "gpt-5.5",
                     updated["dreaming"]["harness_preferences"]["model"],
                 )
+                index_payload = self.request_json(
+                    f"http://127.0.0.1:{port}/api/index",
+                    token=token,
+                )
+                self.assertEqual("byteworker-viewer-index/v1", index_payload["schema_version"])
+                self.assertEqual(0, index_payload["count"])
                 (kb / "context.md").write_bytes(bytes([0xff]))
                 with self.assertRaises(urllib.error.HTTPError) as failed:
                     self.request_json(url + "?api_token=" + token)

@@ -39,6 +39,7 @@ from dreaming_run_log import list_runs  # noqa: E402
 from dreaming_state import DreamingError, parse_time  # noqa: E402
 from dashboard_settings import DashboardError  # noqa: E402
 from dashboard_view import dashboard_view  # noqa: E402
+from kb_index_db import load_all_nodes, open_index  # noqa: E402
 import operation_trace as trace  # noqa: E402
 from support_feedback import generate  # noqa: E402
 
@@ -75,7 +76,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
     def log_request(self, code="-", size="-") -> None:
         # Only persist known route labels, never query strings, KB names or raw request lines.
         path = getattr(self, "path", "").partition("?")[0]
-        if path in {"/api/dashboard", "/api/settings", "/api/dreaming/diagnose", "/api/dreaming/feedback", "/favicon.ico"}:
+        if path in {"/api/dashboard", "/api/index", "/api/settings", "/api/dreaming/diagnose", "/api/dreaming/feedback", "/favicon.ico"}:
             route = path
         elif path == "/api/dreaming/runs" or path.startswith("/api/dreaming/runs/"):
             route = "/api/dreaming/runs"
@@ -97,7 +98,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         # Keep the boot page and its application scripts on the same revision.
-        if getattr(self, "path", "").partition("?")[0] in {"/app/index.html", "/app/index-parser.js", "/app/settings-save.js"}:
+        if getattr(self, "path", "").partition("?")[0] in {"/app/index.html", "/app/viewer.css", "/app/index-parser.js", "/app/settings-save.js"}:
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
@@ -333,6 +334,35 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                     status=HTTPStatus.INTERNAL_SERVER_ERROR,
                 )
             return
+        if path == "/api/index":
+            if not self._authorized():
+                self._reject_unauthorized()
+                return
+            try:
+                conn = open_index(self.kb)
+                try:
+                    nodes = [
+                        {
+                            key: item[key]
+                            for key in ("id", "title", "type", "status", "path", "tldr", "tags", "links", "sources")
+                        }
+                        for item in load_all_nodes(conn).values()
+                    ]
+                finally:
+                    conn.close()
+                self._send_json(
+                    {
+                        "schema_version": "byteworker-viewer-index/v1",
+                        "count": len(nodes),
+                        "nodes": nodes,
+                    }
+                )
+            except (OSError, ValueError) as exc:
+                self._send_json(
+                    {"error": {"code": "INDEX_READ_FAILED", "message": str(exc)}},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+            return
         if path == "/api/settings":
             self._handle_api_get()
             return
@@ -398,6 +428,35 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if path == "/api/index":
+            if not self._authorized():
+                self._reject_unauthorized()
+                return
+            try:
+                conn = open_index(self.kb)
+                try:
+                    nodes = [
+                        {
+                            key: item[key]
+                            for key in ("id", "title", "type", "status", "path", "tldr", "tags", "links", "sources")
+                        }
+                        for item in load_all_nodes(conn).values()
+                    ]
+                finally:
+                    conn.close()
+                self._send_json(
+                    {
+                        "schema_version": "byteworker-viewer-index/v1",
+                        "count": len(nodes),
+                        "nodes": nodes,
+                    }
+                )
+            except (OSError, ValueError) as exc:
+                self._send_json(
+                    {"error": {"code": "INDEX_READ_FAILED", "message": str(exc)}},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+            return
         if path == "/api/settings":
             self._handle_api_patch()
             return

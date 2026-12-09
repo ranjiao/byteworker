@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from dreaming_control import configure as configure_dreaming
+from dreaming_scheduler import status as dreaming_status
 from kb_mutation import MutationError, migrate_dashboard
 from source_profiles import (
     PROFILE_SCHEMA_V1,
@@ -119,6 +121,39 @@ def migrate_kb(
                 "result": dashboard_result,
             }
         )
+
+    legacy_report = kb / "state" / "report_automation.json"
+    if legacy_report.is_file():
+        try:
+            raw_report = json.loads(legacy_report.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw_report = {}
+        if isinstance(raw_report, Mapping) and raw_report.get("decision") == "enabled":
+            current_dreaming = dreaming_status(kb)
+            owner = (
+                current_dreaming.get("report_owner", {}).get("owner", "")
+                if isinstance(current_dreaming.get("report_owner"), Mapping)
+                else ""
+            )
+            tz = str(raw_report.get("timezone", "")).strip() or "Asia/Shanghai"
+            if owner != "dreaming":
+                if dry_run:
+                    actions.append(
+                        {
+                            "kind": "report_automation_timezone_sync",
+                            "status": "planned",
+                            "timezone": tz,
+                        }
+                    )
+                else:
+                    configure_dreaming(kb, timezone_name=tz)
+                    actions.append(
+                        {
+                            "kind": "report_automation_timezone_sync",
+                            "status": "migrated",
+                            "timezone": tz,
+                        }
+                    )
 
     status = "noop" if not actions else ("planned" if dry_run else "migrated")
     return {

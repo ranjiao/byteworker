@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 
 from dreaming_grants import IM_MODES, get_im_grant, set_im_grant
 from dreaming_scheduler import configure as configure_dreaming
+from dreaming_scheduler import disable as disable_dreaming
+from dreaming_scheduler import enable as enable_dreaming
 from dreaming_scheduler import status as dreaming_status
 from dreaming_state import DreamingError, atomic_write_json, state_lock
 from kb_write_txn import kb_write_lock, atomic_write
@@ -516,6 +518,29 @@ def _update_dreaming(kb: Path, patch: Any) -> None:
             ).strip()
     if config_kwargs:
         configure_dreaming(kb, **config_kwargs)
+    if "enabled" in patch:
+        want_enabled = bool(patch["enabled"])
+        current_state = dreaming_status(kb)
+        if not want_enabled and current_state.get("enabled"):
+            disable_dreaming(kb)
+        elif want_enabled and not current_state.get("enabled"):
+            tz = str(
+                config_kwargs.get("timezone_name")
+                or current_state.get("timezone")
+                or "Asia/Shanghai"
+            ).strip()
+            enable_dreaming(
+                kb,
+                harness=str(
+                    patch.get("harness")
+                    or (current_state.get("harness") or {}).get("kind")
+                    or "codex"
+                ).strip(),
+                timezone_name=tz,
+                acknowledge_machine_runtime=bool(patch.get("acknowledge_runtime", False)),
+                acknowledge_capability_tour=bool(patch.get("acknowledge_tour", False)),
+                acknowledge_schedule=bool(patch.get("acknowledge_plan", False)),
+            )
     im = patch.get("im")
     if im is not None:
         if not isinstance(im, Mapping):
