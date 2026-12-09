@@ -67,7 +67,7 @@ byteworker 由**两个物理隔离**的部分组成。
 | `bin/update-check.sh` + `bin/update-state.py` + `lib/update_state.py` | fast-forward 自动更新、并发锁、成功/失败退避状态和独立 postflight 重试 |
 | `bin/update-postflight.py` + `lib/update_postflight.py` | 代码实际更新后运行 doctor auto_fix、复扫并创建知识库本地回滚提交 |
 | `bin/report-automation.py` + `lib/report_automation.py` | 自动报告首次设置状态、prompt 版本、跨日报/周报执行租约与真实运行回执；不创建宿主任务 |
-| `bin/viewer-server.py` + `lib/settings.py` | 本地 viewer 设置 API、只读 Dreaming 日志调试 API 与统一配置 façade；汇总现有 truth source，读写 KB 私有 viewer 偏好，不把业务数据复制进 skill 仓库 |
+| `bin/viewer-server.py` + `lib/settings.py` | 本地 viewer SQLite 索引/全文检索 API、结构化看板读取与受控手动项更新 API、设置 API、健康扫描与只读 Dreaming 日志调试 API；汇总现有 truth source，不把业务数据复制进 skill 仓库 |
 | `docs/development/plans/backlog.md` / `AGENTS.md` | 延后项 / 仓库须知 |
 | `.kbconfig` | 知识库数据目录的绝对路径(**已 gitignore,不提交**) |
 
@@ -1483,9 +1483,9 @@ Git 管理，新库可在首次维护时创建。首版格式：
 - <常驻提示>
 ```
 
-工作看板由代码按需生成。关注状态来自所绑定节点的摘要。「需要关注」来自手动看板提醒。
+工作看板由代码按需生成（同时返回结构化 JSON 与兼容 Markdown）。关注状态来自所绑定节点的摘要。「需要关注」来自手动看板提醒。
 「今日进展」只读当前时区的
-当日 journal，并标明它是知识库操作记录。生成过程不得写 journal 或其它业务事实。
+当日 journal，并标明它是知识库操作记录。读取过程不得写 journal 或其它业务事实；Viewer 中的关注项与提醒增删通过 `PATCH /api/dashboard` 委托 `kb_mutation.update_dashboard_settings` 执行版本化本地 Git 提交。
 知识库当前没有结构化的未裁决冲突清单。日报、周报通过 `dashboard inputs` 读取关注项。
 
 老库在 `settings.md` 尚未建立时可只读解析旧 `dashboard.md` 中的手动项。

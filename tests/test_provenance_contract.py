@@ -13,12 +13,18 @@ class ProvenanceContractTests(unittest.TestCase):
         self.assertIn("[E1]", skill)
 
     def test_viewer_exposes_primary_and_fact_sources(self):
-        viewer = (ROOT / "viewer/index.html").read_text(encoding="utf-8")
-        self.assertIn("resolveNodePrimarySource", viewer)
-        self.assertIn("打开主要来源", viewer)
-        self.assertIn("enhanceEvidenceLinks", viewer)
-        self.assertIn("打开飞书原文", viewer)
-        self.assertIn("查看库内归档", viewer)
+        viewer_sources = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                ROOT / "viewer/index.html",
+                *sorted((ROOT / "viewer/js").glob("*.js")),
+            )
+        )
+        self.assertIn("resolveNodePrimarySource", viewer_sources)
+        self.assertIn("打开主要来源", viewer_sources)
+        self.assertIn("parseDocumentEvidence", viewer_sources)
+        self.assertIn("openCitationPopover", viewer_sources)
+        self.assertIn("查看库内归档", viewer_sources)
 
     def test_chat_pull_preserves_message_locators(self):
         script = (ROOT / "bin/pull-chat.sh").read_text(encoding="utf-8")

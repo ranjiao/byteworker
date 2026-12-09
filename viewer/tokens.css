@@ -1,0 +1,143 @@
+/* ========================================================================
+   Byteworker Design Tokens — Editorial Intelligence System
+   Shared across main Knowledge Workbench (index.html) and Dreaming Console.
+   ======================================================================== */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC",
+             "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "PingFang SC",
+                  "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-prose: var(--font-prose-custom, var(--font-ui));
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* Editorial Paper Light Theme */
+  --bg-chrome: #f4f4f1;
+  --bg-canvas: #ffffff;
+  --bg-panel: #f9f9f7;
+  --bg-elev: #ffffff;
+  --bg-subtle: rgba(18, 23, 29, 0.038);
+  --bg-hover: rgba(18, 23, 29, 0.052);
+  --bg-active: rgba(13, 115, 119, 0.10);
+  --bg-code: #f2f3f0;
+
+  --ink: #14171a;
+  --ink-2: #3c434d;
+  --ink-3: #68707c;
+  --ink-4: #8e96a2;
+
+  --line: rgba(18, 23, 29, 0.085);
+  --line-strong: rgba(18, 23, 29, 0.16);
+  --divider: rgba(18, 23, 29, 0.06);
+
+  /* Single authoritative primary accent (Deep Editorial Teal) */
+  --accent: #0d7377;
+  --accent-hover: #0a5c5f;
+  --accent-soft: rgba(13, 115, 119, 0.11);
+  --accent-border: rgba(13, 115, 119, 0.28);
+
+  /* Epistemic & Health Semantic Signals */
+  --sig-good: #157f54;
+  --sig-good-soft: rgba(21, 127, 84, 0.11);
+  --sig-warn: #b45309;
+  --sig-warn-soft: rgba(180, 83, 9, 0.11);
+  --sig-danger: #c53030;
+  --sig-danger-soft: rgba(197, 48, 48, 0.10);
+  --sig-info: #1d5fbf;
+  --sig-info-soft: rgba(29, 95, 191, 0.10);
+
+  /* Subtle entity category accents (restrained saturation) */
+  --ent-project: #0d7377;
+  --ent-decision: #b45309;
+  --ent-event: #2563eb;
+  --ent-person: #4f46e5;
+  --ent-area: #15803d;
+  --ent-org: #7c3aed;
+  --ent-reading: #475569;
+  --ent-thinking: #be185d;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-sm: 0 1px 2px rgba(15, 20, 26, 0.05);
+  --shadow-card: 0 1px 3px rgba(15, 20, 26, 0.06), 0 1px 0 rgba(15, 20, 26, 0.03);
+  --shadow-pop: 0 14px 36px rgba(12, 17, 24, 0.16), 0 2px 8px rgba(12, 17, 24, 0.08);
+
+  --reader-width: 760;
+  --reader-w: calc(var(--reader-width) * 1px);
+  --reader-px: 48px;
+  --reader-py: 32px;
+
+  --duration-fast: 120ms;
+  --duration: 180ms;
+}
+
+/* Precision Slate Dark Theme — aligned with report-template.html v2 */
+[data-theme="dark"] {
+  --bg-chrome: #0a0e13;
+  --bg-canvas: #0e141c;
+  --bg-panel: #121a24;
+  --bg-elev: #151f2b;
+  --bg-subtle: rgba(231, 237, 245, 0.045);
+  --bg-hover: rgba(231, 237, 245, 0.07);
+  --bg-active: rgba(62, 224, 192, 0.13);
+  --bg-code: #0b1017;
+
+  --ink: #e7edf5;
+  --ink-2: #b4c3d4;
+  --ink-3: #7f93a8;
+  --ink-4: #596c80;
+
+  --line: #1c2735;
+  --line-strong: #2b3b4e;
+  --divider: #16202c;
+
+  --accent: #3ee0c0;
+  --accent-hover: #6ef0d5;
+  --accent-soft: rgba(62, 224, 192, 0.14);
+  --accent-border: rgba(62, 224, 192, 0.32);
+
+  --sig-good: #4ade80;
+  --sig-good-soft: rgba(74, 222, 128, 0.14);
+  --sig-warn: #fbbf24;
+  --sig-warn-soft: rgba(251, 191, 36, 0.14);
+  --sig-danger: #f87171;
+  --sig-danger-soft: rgba(248, 113, 113, 0.14);
+  --sig-info: #7fb0d0;
+  --sig-info-soft: rgba(127, 176, 208, 0.15);
+
+  --ent-project: #3ee0c0;
+  --ent-decision: #fbbf24;
+  --ent-event: #60a5fa;
+  --ent-person: #818cf8;
+  --ent-area: #4ade80;
+  --ent-org: #c084fc;
+  --ent-reading: #94a3b8;
+  --ent-thinking: #f472b6;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* Font preferences strictly scoped to reading prose (--font-prose-custom) so UI chrome stays sharp */
+html[data-font="pingfang"] {
+  --font-prose-custom: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+}
+html[data-font="noto"] {
+  --font-prose-custom: "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", sans-serif;
+}
+html[data-font="yahei"] {
+  --font-prose-custom: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+html[data-font="songti"] {
+  --font-prose-custom: "Songti SC", "STSong", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, serif;
+}
+
+html[data-width="narrow"] { --reader-width: 620; }
+html[data-width="normal"] { --reader-width: 760; }
+html[data-width="wide"]   { --reader-width: 960; }
+
+html[data-density="compact"]  { --reader-py: 20px; --reader-px: 32px; }
+html[data-density="spacious"] { --reader-py: 44px; --reader-px: 56px; }

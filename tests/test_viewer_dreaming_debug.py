@@ -43,8 +43,8 @@ class ViewerDreamingDebugTests(unittest.TestCase):
 
     def test_debug_page_is_standalone_and_has_valid_javascript(self):
         page = (ROOT / "viewer" / "dreaming-debug.html").read_text(encoding="utf-8")
-        index = (ROOT / "viewer" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("<title>Dreaming 运行日志</title>", page)
+        modals = (ROOT / "viewer" / "js" / "modals.js").read_text(encoding="utf-8")
+        self.assertIn("Dreaming 运行日志", page)
         self.assertNotIn("auto-refresh", page)
         self.assertNotIn("setInterval", page)
         self.assertIn('id="time-filter"', page)
@@ -56,8 +56,8 @@ class ViewerDreamingDebugTests(unittest.TestCase):
         self.assertIn("/api/dreaming/runs?", page)
         self.assertIn("options.forceDetail || !state.detail", page)
         self.assertNotIn("summary?.status === \"running\"", page)
-        self.assertIn('href="/app/dreaming-debug.html?api_token=', index)
-        self.assertIn("查看运行日志", index)
+        self.assertIn("/app/dreaming-debug.html", modals)
+        self.assertIn("查看运行日志", modals)
 
         if shutil.which("node") is None:
             self.skipTest("node is required for JavaScript syntax validation")

@@ -4,9 +4,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from urllib.parse import quote
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CONSTANTS_URL = "file://" + quote(str(ROOT / "viewer/js/constants.js"))
 
 
 class ViewerNodeDateTests(unittest.TestCase):
@@ -15,21 +17,15 @@ class ViewerNodeDateTests(unittest.TestCase):
         if shutil.which("node") is None:
             raise unittest.SkipTest("node is required for viewer logic tests")
 
-        viewer = (ROOT / "viewer/index.html").read_text(encoding="utf-8")
-        start = viewer.index("function parseDateValue(value)")
-        end = viewer.index("// ---- INDEX.md parsing", start)
-        source = viewer[start:end]
         fixed_now = "2026-07-29T20:30:00+08:00"
         script = f"""
-const vm = require('vm');
 const RealDate = Date;
 class FixedDate extends RealDate {{
   static now() {{ return RealDate.parse({json.dumps(fixed_now)}); }}
 }}
-const context = {{ Date: FixedDate, esc: String }};
-vm.createContext(context);
-vm.runInContext({json.dumps(source)}, context);
-const result = vm.runInContext(`JSON.stringify({{
+globalThis.Date = FixedDate;
+const {{ updatedLabel, updatedChip }} = await import({json.dumps(CONSTANTS_URL)});
+const result = {{
   today: [updatedLabel({{updated: '2026-07-29'}}), updatedChip({{updated: '2026-07-29'}})],
   yesterday: [updatedLabel({{updated: '2026-07-28'}}), updatedChip({{updated: '2026-07-28'}})],
   compact: [updatedLabel({{updated: '20260727'}}), updatedChip({{updated: '20260727'}})],
@@ -43,11 +39,11 @@ const result = vm.runInContext(`JSON.stringify({{
   verifiedOnly: updatedChip({{last_verified: '2026-01-01'}}),
   createdOnly: updatedChip({{created: '2026-02-01'}}),
   unknown: [updatedLabel({{updated: 'not-a-date'}}), updatedChip({{updated: 'not-a-date'}})]
-}})`, context);
-process.stdout.write(result);
+}};
+process.stdout.write(JSON.stringify(result));
 """
         completed = subprocess.run(
-            ["node", "-e", script],
+            ["node", "--input-type=module", "-e", script],
             cwd=ROOT,
             env={**os.environ, "TZ": "Asia/Shanghai"},
             check=True,

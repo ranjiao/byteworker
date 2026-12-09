@@ -126,7 +126,7 @@ cd "$BYTEWORKER_ROOT"
 | `provenance-backfill.py` | Agent / 维护者 | 历史 raw 出处和证据回填 | `apply` 写 KB 并创建本地 commit |
 | `report-automation.py` | Agent / 自动化 | 自动报告设置状态、跨任务租约和真实运行回执 | 写 KB 已排除的 `state/` |
 | `dreaming.py` | Agent / 自动化 | 组合 `lib/dreaming_cli_*.py` 的 schedule/process/review/report/action leaf handlers | 私密 state、`run-logs/` 与 KB 外评估指标 |
-| `viewer-server.py` | `browse.sh` 内部 | 本地 Viewer 静态服务、受会话访问控制的设置、看板和 Dreaming 日志接口 | 只通过 `settings.py` 写受控配置 |
+| `viewer-server.py` | `browse.sh` 内部 | 本地 Viewer 静态服务、受会话访问控制的 SQLite 索引/全文检索、健康扫描、看板读写、设置和 Dreaming 日志接口 | 通过 `settings.py` 写受控配置，通过 `kb_mutation.py` 写看板 `settings.md` |
 | `index.py` | Agent / 自动化 | INDEX 重建预演与执行的机器回执 | apply 写 INDEX、journal 和本地 commit |
 | `kb-mutate.py` | Agent / 自动化 | 非 digest 内容的版本化事务写入及旧看板迁移 | 写目标、按需更新 INDEX、追加 journal 并创建本地 commit |
 | `context.py` | Agent / 自动化 | 按 intent 读取有限 context 投影 | 只读 |
@@ -1050,10 +1050,9 @@ bin/byteworker preflight --unattended
 
 ### `browse.sh`
 
-在本机启动 Viewer。工作看板由只读接口 `/api/dashboard` 按需生成，其他浏览内容来自静态文件。
-设置对话框通过 `viewer-server.py` 的本机会话 API 写入受控配置。
+在本机启动模块化知识与情报工作台（Viewer）。节点索引、全文检索、健康扫描与工作看板分别由 `/api/index`、`/api/search`、`/api/health` 和 `/api/dashboard` 按需提供，节点与归档正文读取自 `/kb/` 只读静态映射；设置对话框通过 `/api/settings` 显式保存受控配置，看板关注项与手动提醒通过 `PATCH /api/dashboard` 走本地 Git 事务提交。
 
-Dreaming 运行日志调试页不加入主界面导航，服务启动后直接访问：
+Dreaming 运行观测既可在主工作台侧栏「Dreaming 观测」内查看，也可直接访问独立调试页：
 
 ```text
 http://localhost:<端口>/app/dreaming-debug.html

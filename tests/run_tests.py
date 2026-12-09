@@ -37,6 +37,7 @@ INTEGRATION_TESTS = {
     "test_byteworker_launcher.py",
     "test_source_operation_integration.py",
     "test_viewer_access.py",
+    "test_viewer_index_api.py",
     "test_viewer_runtime.py",
     "test_viewer_dreaming_debug.py",
 }

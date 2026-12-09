@@ -16,10 +16,13 @@ from zoneinfo import ZoneInfo
 
 from dashboard_settings import (
     DashboardError,
+    DashboardSettings,
     LEGACY_PATH,
     REMINDER_HEADING,
     SETTINGS_PATH,
     WATCH_HEADING,
+    Watch,
+    load_dashboard_settings,
     parse_legacy,
     parse_settings,
     safe_path,
@@ -855,3 +858,131 @@ def migrate_dashboard(kb: Path, skill_root: Path, *, apply: bool = False) -> dic
             validate_mutation(kb, plan_path, skill_root)
         )
     return {**result, "watches": len(value.watches), "reminders": len(value.reminders)}
+
+
+def _escape_watch_cell(value: Any) -> str:
+    collapsed = " ".join(str(value or "").split())
+    return re.sub(r"(?<!\\)\|", r"\|", collapsed)
+
+
+def _format_reminder_item(value: Any) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    lines = [line.rstrip() for line in raw.splitlines()]
+    first = re.sub(r"^[-*+]\s+", "", lines[0]).strip()
+    if not first:
+        return ""
+    formatted = [f"- {first}"]
+    for cont in lines[1:]:
+        stripped = cont.strip()
+        formatted.append(f"  {stripped}" if stripped else "")
+    return "\n".join(formatted).rstrip()
+
+
+def update_dashboard_settings(
+    kb: Path,
+    skill_root: Path,
+    *,
+    watches: Sequence[Mapping[str, Any]] | None = None,
+    reminders: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Deterministically mutate settings.md watches and reminders via KB mutation transaction."""
+    kb = kb.expanduser().resolve()
+    try:
+        existing_settings, source, baseline = load_dashboard_settings(kb)
+    except (OSError, ValueError) as exc:
+        code = exc.code if isinstance(exc, DashboardError) else "DASHBOARD_READ_FAILED"
+        raise MutationError(code, str(exc)) from exc
+
+    if source == LEGACY_PATH:
+        raise MutationError(
+            "DASHBOARD_LEGACY_MIGRATION_REQUIRED",
+            "检测到旧版 dashboard.md，请先运行 doctor migrate 迁移后再从网页修改看板。",
+        )
+
+    if watches is None:
+        next_watches = existing_settings.watches
+    else:
+        if not isinstance(watches, Sequence) or isinstance(watches, (str, bytes)):
+            raise MutationError("DASHBOARD_SETTINGS_INVALID", "watches 必须是数组。")
+        built_watches: list[Watch] = []
+        for idx, item in enumerate(watches):
+            if not isinstance(item, Mapping):
+                raise MutationError("DASHBOARD_SETTINGS_INVALID", f"watches[{idx}] 必须是对象。")
+            title = _escape_watch_cell(item.get("title", ""))
+            if not title:
+                raise MutationError("DASHBOARD_SETTINGS_INVALID", "长期关注的关注项标题不能为空。")
+            raw_node = str(item.get("node_id") or item.get("node") or "").strip().strip("`")
+            if raw_node in {"", "—", "-", "无"}:
+                node_cell = "—"
+            else:
+                if not re.fullmatch(r"[a-z]+-[a-z0-9][a-z0-9._-]*", raw_node):
+                    raise MutationError("DASHBOARD_SETTINGS_INVALID", f"绑定节点 ID 格式无效: {raw_node}")
+                node_cell = f"`{raw_node}`"
+            note = _escape_watch_cell(item.get("note", "")) or "—"
+            built_watches.append(Watch(title=title, node=node_cell, note=note))
+        next_watches = tuple(built_watches)
+
+    if reminders is None:
+        next_reminders = existing_settings.reminders
+    else:
+        if not isinstance(reminders, Sequence) or isinstance(reminders, (str, bytes)):
+            raise MutationError("DASHBOARD_SETTINGS_INVALID", "reminders 必须是字符串数组。")
+        built_reminders: list[str] = []
+        for item in reminders:
+            if not isinstance(item, str):
+                raise MutationError("DASHBOARD_SETTINGS_INVALID", "提醒条目必须是文本。")
+            formatted = _format_reminder_item(item)
+            if formatted:
+                built_reminders.append(formatted)
+        next_reminders = tuple(built_reminders)
+
+    candidate_text = settings_markdown(DashboardSettings(watches=next_watches, reminders=next_reminders))
+    try:
+        parse_settings(candidate_text)
+    except DashboardError as exc:
+        raise MutationError(exc.code, str(exc)) from exc
+
+    candidate_bytes = candidate_text.encode("utf-8")
+    settings_file = safe_path(kb, SETTINGS_PATH)
+    current_bytes = settings_file.read_bytes() if settings_file.is_file() else None
+    if current_bytes == candidate_bytes:
+        return {
+            "status": "noop",
+            "watches": len(next_watches),
+            "reminders": len(next_reminders),
+        }
+
+    with tempfile.TemporaryDirectory(prefix="byteworker-viewer-dash-") as directory:
+        workspace = Path(directory)
+        candidate_path = workspace / SETTINGS_PATH
+        candidate_path.write_bytes(candidate_bytes)
+        plan_path = workspace / "plan.json"
+        plan_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": MUTATION_SCHEMA,
+                    "operation": "dashboard",
+                    "writes": [
+                        {
+                            "path": SETTINGS_PATH,
+                            "mode": "replace",
+                            "content_path": str(candidate_path),
+                            "base_sha256": baseline if current_bytes is not None else "",
+                        }
+                    ],
+                    "journal": {
+                        "action": "viewer dashboard update",
+                        "summary": f"更新看板设置（关注 {len(next_watches)} 项，提醒 {len(next_reminders)} 条）",
+                    },
+                    "commit": {
+                        "message": "dashboard: update watches and reminders via viewer",
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        result = execute_mutation(kb, plan_path, skill_root)
+    return {**result, "watches": len(next_watches), "reminders": len(next_reminders)}

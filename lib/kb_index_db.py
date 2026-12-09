@@ -17,7 +17,7 @@ from typing import Any
 from frontmatter import parse_file, parse_frontmatter
 
 
-INDEX_DB_SCHEMA = "byteworker-index-db/v1"
+INDEX_DB_SCHEMA = "byteworker-index-db/v2"
 
 _SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -33,10 +33,16 @@ CREATE TABLE nodes (
     title TEXT NOT NULL,
     type TEXT NOT NULL,
     status TEXT NOT NULL,
+    created TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    last_verified TEXT NOT NULL,
     tags_json TEXT NOT NULL,
     links_json TEXT NOT NULL,
     sources_json TEXT NOT NULL,
     primary_source TEXT NOT NULL,
+    primary_source_url TEXT NOT NULL,
+    superseded_by TEXT NOT NULL,
+    extra_meta_json TEXT NOT NULL,
     tldr TEXT NOT NULL,
     body TEXT NOT NULL
 );
@@ -56,7 +62,12 @@ CREATE TABLE raws (
     mtime_ns INTEGER NOT NULL,
     size INTEGER NOT NULL,
     source_uid TEXT NOT NULL,
-    source_url TEXT NOT NULL
+    source_url TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    source_title TEXT NOT NULL,
+    ingested TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    source_time TEXT NOT NULL
 );
 CREATE INDEX idx_raws_source_uid ON raws(source_uid);
 
@@ -218,10 +229,20 @@ def _sync_nodes(conn: sqlite3.Connection, kb: Path) -> None:
         title = str(frontmatter.get("title", "")).strip()
         node_type = str(frontmatter.get("type", "")).strip()
         status = str(frontmatter.get("status", "")).strip()
+        created = str(frontmatter.get("created", "")).strip().strip("'\"")
+        updated = str(frontmatter.get("updated", "")).strip().strip("'\"")
+        last_verified = str(frontmatter.get("last_verified", "")).strip().strip("'\"")
         tags = _list_value(frontmatter.get("tags"))
         links = _list_value(frontmatter.get("links"))
         sources = _list_value(frontmatter.get("sources"))
-        primary_source = str(frontmatter.get("primary_source", "")).strip()
+        primary_source = str(frontmatter.get("primary_source", "")).strip().strip("'\"")
+        primary_source_url = str(frontmatter.get("primary_source_url", "")).strip().strip("'\"")
+        superseded_by = str(frontmatter.get("superseded_by") or "").strip().strip("'\"")
+        extra_meta = {
+            key: str(frontmatter.get(key)).strip().strip("'\"")
+            for key in ("feishu_id", "enterprise_email", "department_path", "directory_verified_at")
+            if str(frontmatter.get(key) or "").strip()
+        }
         tldr = tldr_match.group(1).strip() if tldr_match else ""
         tags_text = " ".join(tags)
         bigrams = cjk_bigrams_text(f"{title} {tags_text} {tldr} {body}")
@@ -229,8 +250,11 @@ def _sync_nodes(conn: sqlite3.Connection, kb: Path) -> None:
             """
             INSERT INTO nodes(
                 id, path, mtime_ns, size, title, type, status,
-                tags_json, links_json, sources_json, primary_source, tldr, body
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created, updated, last_verified,
+                tags_json, links_json, sources_json,
+                primary_source, primary_source_url, superseded_by, extra_meta_json,
+                tldr, body
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 node_id,
@@ -240,10 +264,16 @@ def _sync_nodes(conn: sqlite3.Connection, kb: Path) -> None:
                 title,
                 node_type,
                 status,
+                created,
+                updated,
+                last_verified,
                 json.dumps(tags, ensure_ascii=False),
                 json.dumps(links, ensure_ascii=False),
                 json.dumps(sources, ensure_ascii=False),
                 primary_source,
+                primary_source_url,
+                superseded_by,
+                json.dumps(extra_meta, ensure_ascii=False),
                 tldr,
                 body,
             ),
@@ -283,13 +313,33 @@ def _sync_raws(conn: sqlite3.Connection, kb: Path) -> None:
         if not raw_id:
             continue
         source_uid = str(fm.get("source_uid", "")).strip()
-        source_url = str(fm.get("source_url") or fm.get("recording_url") or "").strip()
+        source_url = str(fm.get("source_url") or fm.get("recording_url") or "").strip().strip("'\"")
+        source_type = str(fm.get("source_type") or "raw").strip().strip("'\"")
+        source_title = str(
+            fm.get("source_title") or fm.get("source_chat_name") or fm.get("title") or raw_id
+        ).strip().strip("'\"")
+        ingested = str(fm.get("ingested") or "").strip().strip("'\"")
+        revision = str(fm.get("source_revision") or fm.get("revision_id") or "").strip().strip("'\"")
+        source_time = next(
+            (
+                str(fm.get(key)).strip().strip("'\"")
+                for key in ("source_window", "digest_period", "event_time", "source_created_at")
+                if str(fm.get(key) or "").strip()
+            ),
+            "",
+        )
         conn.execute(
             """
-            INSERT OR REPLACE INTO raws(raw_id, path, mtime_ns, size, source_uid, source_url)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO raws(
+                raw_id, path, mtime_ns, size, source_uid, source_url,
+                source_type, source_title, ingested, revision, source_time
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (raw_id, rel, mtime_ns, size, source_uid, source_url),
+            (
+                raw_id, rel, mtime_ns, size, source_uid, source_url,
+                source_type, source_title, ingested, revision, source_time,
+            ),
         )
 
 
@@ -346,13 +396,36 @@ def _row_to_node(row: sqlite3.Row) -> dict[str, Any]:
         "title": row["title"],
         "type": row["type"],
         "status": row["status"],
+        "created": row["created"],
+        "updated": row["updated"],
+        "last_verified": row["last_verified"],
         "tags": json.loads(row["tags_json"]),
         "links": json.loads(row["links_json"]),
         "sources": json.loads(row["sources_json"]),
         "primary_source": row["primary_source"],
+        "primary_source_url": row["primary_source_url"],
+        "superseded_by": row["superseded_by"],
+        "meta": json.loads(row["extra_meta_json"]),
         "tldr": row["tldr"],
         "body": row["body"],
         "path": row["path"],
+    }
+
+
+def load_all_raws(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
+    return {
+        row["raw_id"]: {
+            "raw_id": row["raw_id"],
+            "path": row["path"],
+            "source_uid": row["source_uid"],
+            "source_url": row["source_url"],
+            "source_type": row["source_type"],
+            "title": row["source_title"],
+            "ingested": row["ingested"],
+            "revision": row["revision"],
+            "source_time": row["source_time"],
+        }
+        for row in conn.execute("SELECT * FROM raws ORDER BY raw_id")
     }
 
 
@@ -382,7 +455,11 @@ def raw_ids_for_source(conn: sqlite3.Connection, source_uid: str) -> set[str]:
 
 def get_raw_entry(conn: sqlite3.Connection, raw_id: str) -> dict[str, str] | None:
     row = conn.execute(
-        "SELECT raw_id, path, source_uid, source_url FROM raws WHERE raw_id = ?",
+        """
+        SELECT raw_id, path, source_uid, source_url, source_type,
+               source_title, ingested, revision, source_time
+        FROM raws WHERE raw_id = ?
+        """,
         (raw_id,),
     ).fetchone()
     return dict(row) if row is not None else None
@@ -416,3 +493,92 @@ def fts_search_ids(conn: sqlite3.Connection, query: str, *, limit: int = 200) ->
     except sqlite3.DatabaseError:
         return []
     return [row["id"] for row in rows]
+
+
+def _extract_snippet(body: str, tokens: list[str], *, max_chars: int = 120) -> str:
+    cleaned = re.sub(r"<!--[\s\S]*?-->", " ", body)
+    cleaned = re.sub(r"^>\s*\*\*TL;DR:\*\*.*$", " ", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\[E\d+\]:.*$", " ", cleaned, flags=re.MULTILINE)
+    normalized = re.sub(r"\s+", " ", cleaned).strip()
+    if not normalized:
+        return ""
+    lowered = normalized.lower()
+    for token in tokens:
+        pos = lowered.find(token)
+        if pos >= 0:
+            left = max(0, pos - max_chars // 3)
+            right = min(len(normalized), left + max_chars)
+            prefix = "…" if left > 0 else ""
+            suffix = "…" if right < len(normalized) else ""
+            return f"{prefix}{normalized[left:right]}{suffix}"
+    return normalized[:max_chars] + ("…" if len(normalized) > max_chars else "")
+
+
+def viewer_search(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    """Fast full-text + substring search for the interactive Viewer command palette."""
+    normalized = re.sub(r"\s+", " ", query.strip())
+    if not normalized:
+        return []
+    lowered_q = normalized.lower()
+    raw_parts = re.findall(r"[a-z0-9_.:+-]+|[\u3400-\u9fff]+", lowered_q)
+    tokens = list(dict.fromkeys([lowered_q, *(p for p in raw_parts if len(p) > 1)]))
+    fts_ids = fts_search_ids(conn, normalized, limit=max(limit * 4, 120))
+    fts_rank = {node_id: idx for idx, node_id in enumerate(fts_ids)}
+    all_nodes = load_all_nodes(conn)
+
+    scored: list[tuple[float, str, list[str], str]] = []
+    field_weights = (
+        ("id", 14.0),
+        ("title", 12.0),
+        ("tags", 9.0),
+        ("tldr", 6.0),
+        ("body", 2.0),
+    )
+    for node_id, node in all_nodes.items():
+        score = 0.0
+        matched_fields: list[str] = []
+        for field, weight in field_weights:
+            val = node[field]
+            text = " ".join(val) if isinstance(val, list) else str(val)
+            low = text.lower()
+            hits = [tok for tok in tokens if tok and tok in low]
+            if hits:
+                exact_bonus = weight * 0.6 if lowered_q in low else 0.0
+                score += weight * len(hits) + exact_bonus
+                matched_fields.append(field)
+        if node_id in fts_rank:
+            score += max(0.5, 4.0 - fts_rank[node_id] * 0.03)
+            if not matched_fields:
+                matched_fields.append("body")
+        if score <= 0:
+            continue
+        snippet = ""
+        if "body" in matched_fields:
+            snippet = _extract_snippet(node["body"], tokens)
+        scored.append((score, node_id, matched_fields, snippet))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    results: list[dict[str, Any]] = []
+    for score, node_id, matched_fields, snippet in scored[: max(1, min(limit, 100))]:
+        node = all_nodes[node_id]
+        results.append(
+            {
+                "id": node["id"],
+                "title": node["title"],
+                "type": node["type"],
+                "status": node["status"],
+                "updated": node["updated"],
+                "last_verified": node["last_verified"],
+                "tags": node["tags"],
+                "tldr": node["tldr"],
+                "matched_fields": matched_fields,
+                "snippet": snippet,
+                "score": round(score, 2),
+            }
+        )
+    return results

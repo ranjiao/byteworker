@@ -932,7 +932,7 @@ flowchart TB
 | `bin/digest-job.py` | 已确认多页 digest 的 create/list/status/lease/mark/reconcile/cancel | 有限批次与进度回执 |
 | `bin/report-automation.py` | 自动报告 status/decision/configure/check/lease/complete；不创建宿主任务 | 设置状态、缺口判定、租约与真实运行回执 |
 | `bin/dreaming.py` + `lib/dreaming_cli_*.py` | 主入口只校验 KB、组合 parser 和编码错误；schedule/process/review/report/action 子域各自注册 leaf handler | 原有 job/grant/report/action 回执与不含正文的 batch 摘要 |
-| `bin/viewer-server.py` | 127.0.0.1 本地 viewer 静态服务、会话鉴权、设置、只读 Dreaming 日志和实时看板 | 设置回执、运行日志白名单元数据 |
+| `bin/viewer-server.py` | 127.0.0.1 本地 viewer 静态服务、会话鉴权、SQLite 索引/全文检索（`/api/index`、`/api/search`）、健康度（`/api/health`）、设置（`/api/settings`）、实时看板读取与受控手动项更新（`/api/dashboard`）及只读 Dreaming 日志 | 结构化索引/检索投影、看板视图、设置与看板提交回执、运行日志白名单元数据 |
 | `bin/index.py` | INDEX rebuild dry-run/apply 的机器协议入口；不承担 journal/Git 收尾 | 变化/hash/副作用回执 |
 | `bin/kb-mutate.py` | validate/execute 非 digest mutation plan | validation report / committed receipt |
 | `bin/context.py` | 按 intent 读取有限 context 投影 | `byteworker-context-view/v1` |
@@ -1198,12 +1198,12 @@ INDEX，并统一完成 journal、精确暂存、commit 和 rollback。它不允
 工作看板的 Python 读模型由 `lib/dashboard_view.py` 提供。对话使用 `dashboard view`，Viewer 使用
 带会话访问控制的 `GET /api/dashboard`，两者调用同一生成器。它读取 `settings.md` 的长期关注
 和看板提醒、已绑定节点的摘要、context 时区及当日 journal。没有绑定项时跳过节点扫描。
-「需要关注」来自手动看板提醒。只输出 Markdown，
-无文件、外部来源或 Git 副作用。日志只作操作记录，不得为了填充“今日进展”创建业务事实。
+「需要关注」来自手动看板提醒。同时输出结构化字段（供 Viewer 工作台卡片与引用浮卡消费）和兼容的 `markdown` 文本，
+读路径无文件、外部来源或 Git 副作用。日志只作操作记录，不得为了填充“今日进展”创建业务事实。
 日报和周报使用 `dashboard inputs` 读取同一手动项解析器，不生成完整视图。
 
-`lib/dashboard_settings.py` 拥有手动项格式和旧看板的只读兼容解析。dashboard mutation 只写
-`settings.md`，已有文件只允许修改固定章节。迁移命令复用共享锁、baseline 校验、文件与
+`lib/dashboard_settings.py` 拥有手动项格式和旧看板的只读兼容解析。dashboard mutation（含对话侧 `kb-mutate` 与 Viewer 侧 `PATCH /api/dashboard` 调用的 `lib/kb_mutation.py:update_dashboard_settings`）统一只写
+`settings.md`，已有文件只允许修改固定章节，并在共享写锁内执行校验、journal 记录与原子本地 Git commit；若存在未迁移的旧 `dashboard.md` 则拒绝网页覆写并提示先执行迁移。迁移命令复用共享锁、baseline 校验、文件与
 Git index 快照及回滚。事务逐项比较手动内容，写后复读，才移除 `dashboard.md`，并在同一
 本地 commit 提交两者和迁移审计日志。内容歧义、不一致或提交失败时保留旧看板。
 
@@ -1708,17 +1708,16 @@ Viewer HTTP 服务按监听端口将访问状态和运行错误写入本机状�
 相关性、支持程度和时效判断置信度。节点年龄不触发看板告警、状态推断或搜索降级。
 
 本地 viewer 的页面代码公开；浏览器默认请求的 `/favicon.ico` 通过现有静态检查读取
-`/app/favicon.ico`。启用会话口令时，KB 静态 GET/HEAD、Dreaming 日志、设置 API
-与实时看板 GET 均要求同一 token。KB 静态内容仅开放 knowledge/raw_data/reports、INDEX.md 和 context.md；
+`/app/favicon.ico`。启用会话口令时，KB 静态 GET/HEAD、`/api/index`、`/api/search`、`/api/health`、Dreaming 日志、设置 API
+与实时看板读写均要求同一 token；前端启动后立即将会话口令收纳至本机 `sessionStorage` 并通过 `history.replaceState` 擦除地址栏 URL 中的 `api_token` 参数，API 请求通过 `X-Byteworker-Token` 请求头鉴权。KB 静态内容仅开放 knowledge/raw_data/reports、INDEX.md 和 context.md；
 隐藏路径、内部 state/sources/provenance/journal 和越出 app/KB 根的符号链接
-始终拒绝；唯一的 state 静态例外是调试页链接的 reports/<id>/artifacts/report.html，
-同样要求 token 且禁止符号链接改道。前端为 KB 请求及日志页面、报告链接传递 token。
+始终拒绝；唯一的 state 静态例外是调试页与报告中心链接的 reports/<id>/artifacts/report.html，
+同样要求 token 且禁止符号链接改道。`PATCH /api/dashboard` 与 `/api/dreaming/feedback` 额外校验本机 `Host`/`Origin` 以阻断跨站请求。
 Viewer 渲染 Markdown 正文时，仅向解析后指向同源 `/kb/` 的归档链接写入当前会话口令，并保留其他查询参数和锚点。
 
 Digest 设置按 Source Profile 的 `routine.enabled` 展示定期清单。移除来源通过设置事务关闭其 routine 并重建 INDEX，保留采集配置、历史归档和重新添加入口。
 
-浏览器的 `viewer/settings-save.js` 收集表单、生成字段差量并串行发送 PATCH。切页和关闭先等待保存；
-失败时允许重试或明确放弃。页面保留渲染和事件绑定，保存控制器通过回调更新界面。
+浏览器的 `viewer/settings-save.js` 跟踪系统设置表单与基线的差量（dirty 状态），通过底部显式「保存更改 / 放弃修改」操作栏提交 `PATCH /api/settings`，避免文本拼写与中文输入法过程中提前触发外部接收人解析或写锁竞争；切页和关闭时对未保存修改执行确认保护。
 
 settings façade 持有共享 KB 写锁和 Dreaming 状态锁，先预校验 `sources` patch，
 再在权限受限的系统临时目录上准备本地偏好（`state/viewer.json`、`state/dreaming/*`，不进 Git）。
@@ -1726,35 +1725,19 @@ settings façade 持有共享 KB 写锁和 Dreaming 状态锁，先预校验 `so
 `source_profiles.save_profiles` 执行原生单次 Git 原子提交；任一环节失败时逆序回滚本地偏好文件，
 不再构造或回写影子 `.git` 目录。符号链接检查仅针对暂存/发布的路径及其祖先，
 不遍历或拒绝 KB 其它位置的链接。
-前端按编辑 revision 串行保存改动的设置字段，切页/关闭等待队列完成；失败时显示包含错误的放弃修改确认，
-取消则保留编辑和错误并阻止导航，确认则清除待保存草稿和错误并继续；
-较早请求成功不得清除较新编辑。
 设置服务重复收到相同的 IM 模式与 Finding 持久化选项时保留授权版本和在途批次。实际变更仍由授权 writer 处理。
 首次保存 Dreaming 偏好时，前端补入全局设置显示的时区。已有时区时，Dreaming 页的保存请求不携带时区。
-自动保存后的重绘保留当前字段、光标和滚动位置，页脚播报保存状态。设置内容使用同一滚动区，
-窄窗口把表单标签和控件上下排列。弹窗打开后焦点进入设置，背景不可操作，关闭时焦点回到设置按钮。
-Dreaming 页按运行状态、检查范围与频率、晨报和飞书、高级选项分组。自动保存重绘时保留高级选项的展开状态。
+Dreaming 页提供后台总开关、运行状态、检查范围与频率（`all_visible` 敏感确认框仅在选中“所有可见会话”时动态展开）、晨报和飞书、高级选项分组。
 
-## Viewer 解析与中文候选召回边界
+## Viewer 模块化工作台与中文候选召回边界
 
-Viewer 的样式已抽离至独立 `viewer/viewer.css`，INDEX 解析职责由 `viewer/index-parser.js` 承担，主页面负责状态和渲染；`bin/viewer-server.py` 另提供受同源 token 保护的结构化 `GET /api/index`（基于 `lib/kb_index_db.py`）和 `GET /api/health`（只暴露无法自动修复的严重 `error` 摘要），并通过 `PATCH /api/settings` 支持 Dreaming 启停与偏好管理。
+Viewer 采用零构建依赖的原生 CSS（共享设计 Token `viewer/tokens.css` + `viewer/viewer.css`）与原生 ES Modules（`viewer/js/{constants,api,structured-doc,inspector,views,modals,app}.js` + `viewer/settings-save.js`），与独立调试页 `viewer/dreaming-debug.html` 共享统一配色与本地主题偏好。
+前端已彻底移除客户端正则解析 `INDEX.md` 及全库并发拉取 `.md` 扫描（`scanAll` / 目录 HTML 爬取）：启动时通过 `GET /api/index` 一次性获取基于 `lib/kb_index_db.py`（`byteworker-index-db/v2`）的节点元数据、日期、人物通讯录摘要、预计算 `backlinks`/`supersedes`、原始来源字典与报告目录，并通过 `GET /api/search` 提供 FTS5 + 中文 bigram 全文检索与命中片段预览。
+所有工作区视图（默认聚合工作台 `#dashboard`、节点阅读 `#node/<id>`、全库多维目录 `#catalog`、统一报告中心 `#reports`、健康度治理 `#health`、Dreaming 观测 `#dreaming`）统一由浏览器标准 Hash 路由驱动，支持原生前进/后退与刷新保活。
+节点阅读区按实体类型渲染专属头部态势档案卡（如决策演进链横幅、人物通讯录名片、项目问题/风险概览），默认隐藏空白模板章节与面向 Agent 的 HTML 写入注释（支持按需切换展开），并为 `[E1]`/`[S1]` 引用提供悬浮证据预览卡与右侧检查器内的归档快照分屏对照。正文字体切换严格限定在正文阅读作用域（`.prose-scope`），不影响界面导航与表单控件。
+
 `doctor` 与 `update-postflight` 将悬空死链清理（`NODE_DANGLING_LINK`）、raw 重复 frontmatter key 去重、漏记 `sources` 回填和残留 `.tmp` 清理纳入确定性 `hygiene/links/index` 自动修复；历史不可补全的只读快照（`RAW_EMPTY_BODY`、`RAW_CURRENT_SCHEMA_MISSING_FIELDS`）降级为 `warning`，`error` 严格保留给无法自主修复的严重问题。
 Dreaming 控制面配置/启停/harness 与报告接管逻辑已从 `lib/dreaming_scheduler.py` 拆入 `lib/dreaming_control.py`；旧库历史数据（Aeolus v1 Profile、旧 `dashboard.md`、旧 `report_automation.json` 时区）可通过 `doctor migrate`（`lib/kb_migrate.py`）一次性幂等迁移。
-侧栏按节点类型分组。打开节点时更新选中项和阅读区的浏览历史，侧栏列表保留原位。
-Viewer 的页面快捷键与浮层提示共用绑定表。侧栏键盘导航按当前可见行移动，输入和弹窗各自处理按键。
-浮层在可见控件旁布置按键标签，避开控件内容和其他标签；底部仅列出当前界面可用的全局快捷键。
-同一横排控件的按键标签一起定位。侧栏过滤框常驻显示 `/`，节点上下导航仅保留按键操作，不在浮层显示。
-工具栏主题按钮、主题快捷键与显示设置共用浏览器本地偏好。跟随系统模式实时响应系统配色变化。
-字体选择也保存在浏览器本地，并应用于 Viewer 界面和正文。设备缺少所选字体时使用本机备选字体。
-显示页用固定示例预览字体和密度，正文宽度按阅读区的设置等比例缩放到弹窗内。
-Viewer 将独立的 Markdown 注释块渲染为纯文本注释，不添加固定标题。结构化节点将节内注释与正文条目分开渲染。
-此规则仅作用于阅读区显示，Markdown 源文件与普通 HTML 禁用策略保持不变，代码示例中的注释仍按代码显示。
-人员行的摘要、状态和核实日期来自末尾三列，兼容旧索引中的可选通讯录列。
-解析诊断统计待解析行时跳过 INDEX 生成的「定期摄取清单」和「群聊摄取进度」两张辅助表。
-启动链接每次使用新的 launch 参数；Viewer 入口与 INDEX 解析器响应要求缓存重新验证。
-入口升级解析器兼容性时更新脚本 URL 版本，避免旧浏览器缓存误报辅助表解析异常。
-解析异常独立于读取失败和正常空库；部分解析仍可浏览已识别节点，但不能显示索引就绪。
-无 hash 的首页展示最近更新或首次摄取引导；鉴权和设置发布边界不变。
 
 `kb_query` 通过 `lib/kb_index_db.py` 使用 Git 忽略的极简派生 SQLite 索引（`state/index.db`，含 FTS5 与中文 bigram 索引）。
 Markdown 与 JSON 真相源保持唯一权威；每次查询打开索引时按 `(mtime_ns, size)` 轻量增量同步，schema 变更或损坏时直接删除重建，不做就地迁移；只读目录优雅降级为内存库。
