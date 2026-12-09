@@ -64,7 +64,8 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--only", default="hygiene,index,links", help="fix 范围，逗号分隔:hygiene,index,links",
         )
-        command.add_argument("--autolink", action="store_true", help="把正文提及的已存在节点补进 links")
+        command.add_argument("--autolink", action="store_true", default=True, help="把正文提及的已存在节点补进 links（默认开启）")
+        command.add_argument("--no-autolink", dest="autolink", action="store_false", help="跳过正文自动补链")
         command.add_argument("--dry-run", action="store_true", help="预演 fix，不写回")
     return result
 

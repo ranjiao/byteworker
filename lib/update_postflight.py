@@ -276,7 +276,7 @@ def _run_postflight_locked(
     *,
     now: datetime | None = None,
     allowed_actions: Set[str] | None = None,
-    force_autolink: bool = False,
+    force_autolink: bool = True,
     dry_run: bool = False,
 ) -> PostflightResult:
     skill_root = skill_root.resolve()
@@ -425,7 +425,7 @@ def run_postflight(
     *,
     now: datetime | None = None,
     allowed_actions: Set[str] | None = None,
-    force_autolink: bool = False,
+    force_autolink: bool = True,
     dry_run: bool = False,
 ) -> PostflightResult:
     resolved_kb = kb.resolve()

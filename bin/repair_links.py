@@ -54,19 +54,19 @@ def parse_node(path):
             key = key.strip()
             val = val.strip()
             if key == "id":
-                node_id = val
+                node_id = val.strip().strip("'\"")
             elif key == "links":
                 links_start = i
                 if val.startswith("["):
                     inner = val[1:val.rfind("]")] if "]" in val else val[1:]
-                    links = [x.strip() for x in inner.split(",") if x.strip()]
+                    links = [x.strip().strip("'\"") for x in inner.split(",") if x.strip().strip("'\"")]
                     links_end = i + 1
                 else:
                     j = i + 1
                     while j < fm_end:
                         s = lines[j]
                         if (s.startswith(" ") or s.startswith("\t")) and s.strip().startswith("-"):
-                            item = s.strip()[1:].strip()
+                            item = s.strip()[1:].strip().strip("'\"")
                             if item:
                                 links.append(item)
                             j += 1

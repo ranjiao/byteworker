@@ -523,7 +523,7 @@ foreground `process once`，持续处理进入显式 IM grant。新 KB 不创建
 
 `maintenance` 同样只调用公开 `doctor scan/fix` facade。doctor 仍是修复白名单和 KB 写事务的
 唯一 owner；Dreaming 不复制 finding 分类或 repair 实现。Doctor 预演、执行共用动作选择和阻断检查，
-按动作隔离结构阻断，只有显式 `--autolink` 才能增加正文关系。维护完成时以完整扫描的稳定问题
+按动作隔离结构阻断，默认自动补齐正文提及的现存节点链接（可用 `--no-autolink` 显式跳过）。维护完成时以完整扫描的稳定问题
 标识替换待办，回执只汇总新增、变化和消失的项。旧 `DOCTOR_USER_DECISION_REQUIRED` 的整任务
 `waiting_for_user` 在加载时解除。待办不影响下次扫描，技术失败按现有退避；其它 job 可继续运行。
 

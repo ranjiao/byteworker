@@ -1044,8 +1044,8 @@ class Doctor:
                     "NODE_BODY_LINK_MISSING",
                     node["relative_path"],
                     "正文提及但 links 未登记: " + ", ".join(missing_body_links),
-                    repair="运行 doctor fix --only links --autolink。",
-                    auto_fix="autolink",
+                    repair="运行 doctor fix --only links 自动补齐。",
+                    auto_fix="links",
                 )
 
     def scan_reports(self) -> None:
@@ -1161,7 +1161,7 @@ def apply_repairs(
     skill_root: Path,
     actions: Iterable[str],
     *,
-    autolink: bool = False,
+    autolink: bool = True,
     dry_run: bool = False,
 ) -> List[Dict[str, Any]]:
     from kb_hygiene import run_hygiene

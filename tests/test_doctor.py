@@ -805,16 +805,16 @@ links: []
             "--kb", str(self.kb), "--format", "json",
         ]
         for flags, expected in (
-            (["--dry-run"], []), ([], []),
-            (["--dry-run", "--autolink"], ["links"]),
-            (["--autolink"], ["links"]),
+            (["--dry-run"], ["links"]),
+            (["--no-autolink"], ["links"]),
+            ([], ["links"]),
         ):
             with self.subTest(flags=flags):
                 result = subprocess.run(base + flags, capture_output=True, text=True)
                 self.assertIn(result.returncode, (0, 2), result.stderr)
                 data = json.loads(result.stdout)
                 self.assertEqual(expected, [repair["action"] for repair in data.get("repairs", [])])
-                if flags != ["--autolink"]:
+                if flags != []:
                     self.assertEqual(before, node.read_bytes())
         self.assertIn("area-example", parse_file(str(node))[0]["links"])
 
