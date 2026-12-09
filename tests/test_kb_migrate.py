@@ -96,6 +96,46 @@ class KbMigrateTests(unittest.TestCase):
             self.assertEqual("byteworker-kb-migrate/v1", payload["schema_version"])
             self.assertEqual("noop", payload["status"])
 
+    def test_update_postflight_silently_migrates_legacy_kb(self):
+        from doctor import EXPECTED_DIRS
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            kb = self.make_git_kb(Path(temporary))
+            for rel in EXPECTED_DIRS:
+                (kb / rel).mkdir(parents=True, exist_ok=True)
+            (kb / "context.md").write_text("# Context\n", encoding="utf-8")
+            uid = "aeolus:cn:101:202:303"
+            digest = hashlib.sha256(uid.encode("utf-8")).hexdigest()
+            v1_profile = {
+                "schema_version": "byteworker-source-profile/v1",
+                "source_type": "aeolus",
+                "source_uid": uid,
+                "source_url": "https://dashboard.example.test/aeolus/pages/dashboard/202?appId=101&sheetId=303",
+                "title": "示例看板",
+                "coordinates": {"region": "cn", "app_id": 101, "dashboard_id": 202, "sheet_id": 303},
+                "capture": {
+                    "report_selector": {"mode": "all", "report_ids": []},
+                    "filters": {"mode": "dashboard", "where": []},
+                    "max_items_per_report": 500,
+                },
+                "routine": {"enabled": False, "cadence": None},
+            }
+            (kb / "sources" / f"aeolus-{digest}.json").write_text(
+                json.dumps(v1_profile, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=kb, check=True)
+            subprocess.run(["git", "commit", "-qm", "v1 fixture"], cwd=kb, check=True)
+
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "bin" / "update-postflight.py"), "--kb", str(kb)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            migrated = load_profile(kb, uid)
+            self.assertEqual("byteworker-source-profile/v2", migrated["schema_version"])
+
 
 if __name__ == "__main__":
     unittest.main()

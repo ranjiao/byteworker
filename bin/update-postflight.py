@@ -15,6 +15,7 @@ LIB_DIR = SKILL_ROOT / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+from kb_migrate import migrate_kb  # noqa: E402
 from update_postflight import render_message, run_postflight  # noqa: E402
 
 
@@ -56,6 +57,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
+        migration = migrate_kb(kb, skill_root=SKILL_ROOT, dry_run=False)
+        if migration.get("status") == "failed":
+            raise RuntimeError("历史数据迁移未完成")
         result = run_postflight(SKILL_ROOT, kb)
     except Exception as exc:  # update hook must return a bounded actionable message
         message = (
