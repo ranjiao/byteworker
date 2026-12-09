@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from kb_write_txn import acquire_flock
+
 
 def _secure_chmod(path: Path, mode: int) -> None:
     try:
@@ -23,14 +25,22 @@ def _secure_chmod(path: Path, mode: int) -> None:
 
 
 @contextmanager
-def report_owner_lock(kb: Path) -> Iterator[None]:
+def report_owner_lock(
+    kb: Path,
+    *,
+    timeout_seconds: float | None = None,
+) -> Iterator[None]:
     root = kb.expanduser().resolve() / "state"
     root.mkdir(parents=True, exist_ok=True)
     path = root / "report-owner.lock"
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     _secure_chmod(path, 0o600)
     with os.fdopen(descriptor, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        acquire_flock(
+            handle.fileno(),
+            timeout_seconds=timeout_seconds,
+            lock_name="report_owner_lock",
+        )
         try:
             yield
         finally:

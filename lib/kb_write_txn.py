@@ -2,25 +2,71 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, Iterator, Mapping
 
 
 LOCK_FILENAME = "byteworker-write.lock"
+DEFAULT_LOCK_TIMEOUT_SECONDS = 30.0
+
+
+def _lock_timeout(timeout_seconds: float | None) -> float:
+    if timeout_seconds is not None:
+        return max(0.0, float(timeout_seconds))
+    raw = os.environ.get("BYTEWORKER_LOCK_TIMEOUT_SECONDS", "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return DEFAULT_LOCK_TIMEOUT_SECONDS
+
+
+def acquire_flock(
+    fd: int,
+    *,
+    timeout_seconds: float | None = None,
+    lock_name: str = "file",
+) -> None:
+    """Acquire an exclusive flock with a bounded timeout to avoid silent deadlocks."""
+    limit = _lock_timeout(timeout_seconds)
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                raise
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"获取 {lock_name} 锁超时（>{limit:.1f}s），可能存在并发写任务或死锁。"
+                ) from exc
+            time.sleep(0.02)
 
 
 @contextmanager
-def kb_write_lock(kb: Path) -> Iterator[BinaryIO]:
+def kb_write_lock(
+    kb: Path,
+    *,
+    timeout_seconds: float | None = None,
+) -> Iterator[BinaryIO]:
     """Serialize every writer that mutates durable KB content or its Git index."""
 
     lock_path = kb.resolve() / ".git" / LOCK_FILENAME
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        acquire_flock(
+            handle.fileno(),
+            timeout_seconds=timeout_seconds,
+            lock_name="kb_write_lock",
+        )
         try:
             yield handle
         finally:

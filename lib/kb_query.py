@@ -11,7 +11,15 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from frontmatter import parse_file, parse_frontmatter
-from provenance import ProvenanceError, anchor_index, scan_provenance, scan_raws
+from kb_index_db import (
+    get_node,
+    get_provenance_path,
+    get_raw_entry,
+    load_all_nodes,
+    open_index,
+    raw_ids_for_source as db_raw_ids_for_source,
+)
+from provenance import ProvenanceError, anchor_index, load_provenance
 from sources import (
     RECORD_INDEX_SCHEMA,
     STRUCTURED_SOURCE_TYPES,
@@ -52,30 +60,17 @@ def _cjk_pairs(text: str) -> set[str]:
             for i in range(len(part) - 1)}
 
 
-def _node_records(kb: Path) -> Dict[str, Dict[str, Any]]:
-    records: Dict[str, Dict[str, Any]] = {}
-    for path in sorted((kb / "knowledge").glob("**/*.md")):
-        frontmatter, body = parse_file(str(path))
-        node_id = str(frontmatter.get("id", "")).strip()
-        if not node_id:
-            continue
-        if node_id in records:
-            raise QueryError(f"知识库存在重复节点 id: {node_id}")
-        tldr_match = re.search(r"(?m)^>\s*\*\*TL;DR:\*\*\s*(.+)$", body)
-        records[node_id] = {
-            "id": node_id,
-            "title": str(frontmatter.get("title", "")).strip(),
-            "type": str(frontmatter.get("type", "")).strip(),
-            "status": str(frontmatter.get("status", "")).strip(),
-            "tags": _list_value(frontmatter.get("tags")),
-            "links": _list_value(frontmatter.get("links")),
-            "sources": _list_value(frontmatter.get("sources")),
-            "primary_source": str(frontmatter.get("primary_source", "")).strip(),
-            "tldr": tldr_match.group(1).strip() if tldr_match else "",
-            "body": body,
-            "path": str(path.relative_to(kb)),
-        }
-    return records
+def _node_records(kb: Path, *, conn: Any = None) -> Dict[str, Dict[str, Any]]:
+    if conn is not None:
+        return load_all_nodes(conn)
+    try:
+        opened = open_index(kb)
+    except ValueError as exc:
+        raise QueryError(str(exc)) from exc
+    try:
+        return load_all_nodes(opened)
+    finally:
+        opened.close()
 
 
 def _search_records(
@@ -121,12 +116,18 @@ def _search_records(
             if matched:
                 score += weight * len(matched)
                 reasons.append(f"{field}:{','.join(matched[:3])}")
-        if not score:
+        if not score and query_pairs:
             title_pairs = _cjk_pairs(str(record["title"]) + " " + " ".join(record["tags"]))
             overlap = query_pairs & title_pairs
             if len(overlap) >= 2:
                 score = min(0.9, len(overlap) / 10)
                 reasons.append("cjk_title:" + ",".join(sorted(overlap)[:4]))
+            else:
+                body_pairs = _cjk_pairs(str(record["tldr"]) + " " + str(record["body"]))
+                body_overlap = query_pairs & body_pairs
+                if len(body_overlap) >= 2:
+                    score = min(0.6, len(body_overlap) / 15)
+                    reasons.append("cjk_body:" + ",".join(sorted(body_overlap)[:4]))
         if score:
             ranked.append((score, node_id, reasons))
     ranked.sort(key=lambda item: (-item[0], item[1]))
@@ -234,15 +235,14 @@ def _query_snippets(body: str, query: str, *, max_chars: int) -> List[str]:
 def _raw_ids_for_source(kb: Path, source_uid: str) -> set[str]:
     if not source_uid:
         return set()
-    raw_ids: set[str] = set()
-    for path in sorted((kb / "raw_data").glob("*.md")):
-        frontmatter = _frontmatter_only(path)
-        if str(frontmatter.get("source_uid", "")).strip() != source_uid:
-            continue
-        raw_id = str(frontmatter.get("raw_id", "")).strip()
-        if raw_id:
-            raw_ids.add(raw_id)
-    return raw_ids
+    try:
+        conn = open_index(kb)
+    except ValueError as exc:
+        raise QueryError(str(exc)) from exc
+    try:
+        return db_raw_ids_for_source(conn, source_uid)
+    finally:
+        conn.close()
 
 
 def _validate_conflict_request(value: Mapping[str, Any]) -> tuple[str, list[dict[str, str]]]:
@@ -298,8 +298,15 @@ def conflict_search(
         raise QueryError("max_nodes 必须为 1-100")
     source_uid, queries = _validate_conflict_request(request)
     kb = kb.resolve()
-    records = _node_records(kb)
-    raw_ids = _raw_ids_for_source(kb, source_uid)
+    try:
+        conn = open_index(kb)
+    except ValueError as exc:
+        raise QueryError(str(exc)) from exc
+    try:
+        records = _node_records(kb, conn=conn)
+        raw_ids = db_raw_ids_for_source(conn, source_uid)
+    finally:
+        conn.close()
     exact_nodes = [
         {
             "id": record["id"],
@@ -799,48 +806,51 @@ def evidence(
     markers: Sequence[str] = (),
 ) -> Dict[str, Any]:
     kb = kb.resolve()
-    records = _node_records(kb)
-    record = records.get(node_id)
-    if not record:
-        raise QueryError(f"找不到节点: {node_id}")
-    path = kb / record["path"]
-    frontmatter, body = parse_file(str(path))
-    rows = evidence_rows(body)
-    wanted = list(dict.fromkeys(marker.strip() for marker in markers if marker.strip()))
-    if not wanted:
-        wanted = sorted(rows, key=lambda value: int(value[1:]))
-    unknown = sorted(set(wanted) - set(rows))
-    if unknown:
-        raise QueryError(f"节点 {node_id} 没有这些证据标记: {unknown}")
-
     try:
-        raws = scan_raws(kb)
-        provenance = scan_provenance(kb)
-    except ProvenanceError as exc:
+        conn = open_index(kb)
+    except ValueError as exc:
         raise QueryError(str(exc)) from exc
-    resolved = []
-    for marker in wanted:
-        row = dict(rows[marker])
-        raw_id = row["raw_id"]
-        raw = raws.get(raw_id)
-        document = provenance.get(raw_id)
-        anchor = (
-            anchor_index(document).get(row["anchor_id"])
-            if document and row["anchor_id"]
-            else None
-        )
-        row["raw_path"] = str(raw["relative_path"]) if raw else ""
-        row["source_url"] = (
-            str(
-                raw["frontmatter"].get("source_url")
-                or raw["frontmatter"].get("recording_url")
-                or ""
+    try:
+        record = get_node(conn, node_id)
+        if not record:
+            raise QueryError(f"找不到节点: {node_id}")
+        path = kb / record["path"]
+        frontmatter, body = parse_file(str(path))
+        rows = evidence_rows(body)
+        wanted = list(dict.fromkeys(marker.strip() for marker in markers if marker.strip()))
+        if not wanted:
+            wanted = sorted(rows, key=lambda value: int(value[1:]))
+        unknown = sorted(set(wanted) - set(rows))
+        if unknown:
+            raise QueryError(f"节点 {node_id} 没有这些证据标记: {unknown}")
+
+        resolved = []
+        provenance_cache: Dict[str, Dict[str, Any] | None] = {}
+        for marker in wanted:
+            row = dict(rows[marker])
+            raw_id = row["raw_id"]
+            raw = get_raw_entry(conn, raw_id) if raw_id else None
+            if raw_id not in provenance_cache:
+                prov_rel = get_provenance_path(conn, raw_id) if raw_id else ""
+                if prov_rel:
+                    try:
+                        provenance_cache[raw_id] = load_provenance(kb / prov_rel)
+                    except (OSError, ProvenanceError) as exc:
+                        raise QueryError(str(exc)) from exc
+                else:
+                    provenance_cache[raw_id] = None
+            document = provenance_cache[raw_id]
+            anchor = (
+                anchor_index(document).get(row["anchor_id"])
+                if document and row["anchor_id"]
+                else None
             )
-            if raw
-            else ""
-        )
-        row["anchor"] = anchor or {}
-        resolved.append(row)
+            row["raw_path"] = raw["path"] if raw else ""
+            row["source_url"] = raw["source_url"] if raw else ""
+            row["anchor"] = anchor or {}
+            resolved.append(row)
+    finally:
+        conn.close()
     return {
         "node": {
             "id": node_id,

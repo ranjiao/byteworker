@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from kb_write_txn import acquire_flock
+
 
 def _secure_chmod(path: Path, mode: int) -> None:
     """Attempt chmod; if TCC/sandbox blocks it, verify existing mode is already secure."""
@@ -188,13 +190,17 @@ def state_usage(kb: Path) -> dict[str, int]:
 
 
 @contextmanager
-def state_lock(kb: Path) -> Iterator[None]:
+def state_lock(kb: Path, *, timeout_seconds: float | None = None) -> Iterator[None]:
     ensure_layout(kb)
     lock = _lock_path(kb)
     descriptor = os.open(lock, os.O_RDWR | os.O_CREAT, FILE_MODE)
     _secure_chmod(lock, FILE_MODE)
     with os.fdopen(descriptor, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        acquire_flock(
+            handle.fileno(),
+            timeout_seconds=timeout_seconds,
+            lock_name="dreaming_state_lock",
+        )
         try:
             yield
         finally:

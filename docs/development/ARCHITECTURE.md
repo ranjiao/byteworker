@@ -1751,6 +1751,7 @@ Viewer 将独立的 Markdown 注释块渲染为纯文本注释，不添加固定
 解析异常独立于读取失败和正常空库；部分解析仍可浏览已识别节点，但不能显示索引就绪。
 无 hash 的首页展示最近更新或首次摄取引导；鉴权和设置发布边界不变。
 
-`kb_query` 保持无持久派生索引：完整词匹配优先；仅在单个节点未命中时，以标题/tag 中
-至少两个中文相邻字对低权重补召回。该层不做业务同义词判断，不将候选当作事实，
-原有 provenance 核验仍由后续 evidence 查询完成。性能优化须先用基线证明瓶颈。
+`kb_query` 通过 `lib/kb_index_db.py` 使用 Git 忽略的极简派生 SQLite 索引（`state/index.db`，含 FTS5 与中文 bigram 索引）。
+Markdown 与 JSON 真相源保持唯一权威；每次查询打开索引时按 `(mtime_ns, size)` 轻量增量同步，schema 变更或损坏时直接删除重建，不做就地迁移；只读目录优雅降级为内存库。
+检索时完整词匹配优先；未命中时依次用标题/标签及正文中文 2-gram 补召回；单节点 `evidence` 查询按 `raw_id` 精确索引读取对应 sidecar，避免全库扫描。
+核心写锁（`kb_write_lock`、`state_lock`、`report_owner_lock`）统一通过 `kb_write_txn.acquire_flock` 带超时获取，防止重入或并发竞争造成永久死锁。
