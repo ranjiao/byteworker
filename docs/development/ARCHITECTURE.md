@@ -1737,7 +1737,8 @@ Dreaming 页按运行状态、检查范围与频率、晨报和飞书、高级�
 
 ## Viewer 解析与中文候选召回边界
 
-Viewer 的样式已抽离至独立 `viewer/viewer.css`，INDEX 解析职责由 `viewer/index-parser.js` 承担，主页面负责状态和渲染；`bin/viewer-server.py` 另提供受同源 token 保护的结构化 `GET /api/index`（基于 `lib/kb_index_db.py`），并通过 `PATCH /api/settings` 支持 Dreaming 启停与偏好管理。
+Viewer 的样式已抽离至独立 `viewer/viewer.css`，INDEX 解析职责由 `viewer/index-parser.js` 承担，主页面负责状态和渲染；`bin/viewer-server.py` 另提供受同源 token 保护的结构化 `GET /api/index`（基于 `lib/kb_index_db.py`）和 `GET /api/health`（只暴露无法自动修复的严重 `error` 摘要），并通过 `PATCH /api/settings` 支持 Dreaming 启停与偏好管理。
+`doctor` 与 `update-postflight` 将悬空死链清理（`NODE_DANGLING_LINK`）、raw 重复 frontmatter key 去重、漏记 `sources` 回填和残留 `.tmp` 清理纳入确定性 `hygiene/links/index` 自动修复；历史不可补全的只读快照（`RAW_EMPTY_BODY`、`RAW_CURRENT_SCHEMA_MISSING_FIELDS`）降级为 `warning`，`error` 严格保留给无法自主修复的严重问题。
 Dreaming 控制面配置/启停/harness 与报告接管逻辑已从 `lib/dreaming_scheduler.py` 拆入 `lib/dreaming_control.py`；旧库历史数据（Aeolus v1 Profile、旧 `dashboard.md`、旧 `report_automation.json` 时区）可通过 `doctor migrate`（`lib/kb_migrate.py`）一次性幂等迁移。
 侧栏按节点类型分组。打开节点时更新选中项和阅读区的浏览历史，侧栏列表保留原位。
 Viewer 的页面快捷键与浮层提示共用绑定表。侧栏键盘导航按当前可见行移动，输入和弹窗各自处理按键。

@@ -169,7 +169,7 @@ def main():
                     desired[nid].append(candidate)
                     body_linked.append((nid, candidate))
 
-    # 对称性 + 悬空(只基于原始边集迭代, 补反向链接不产生级联)
+    # 对称性 + 悬空清理(只基于原始边集迭代, 补反向链接不产生级联)
     dangling = []
     added = []
     for A in sorted(nodes):
@@ -178,6 +178,7 @@ def main():
                 continue
             if B not in nodes:
                 dangling.append((A, B))
+                desired[A].remove(B)
                 continue
             if A not in desired[B]:
                 desired[B].append(A)

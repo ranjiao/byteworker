@@ -39,6 +39,7 @@ from dreaming_run_log import list_runs  # noqa: E402
 from dreaming_state import DreamingError, parse_time  # noqa: E402
 from dashboard_settings import DashboardError  # noqa: E402
 from dashboard_view import dashboard_view  # noqa: E402
+from doctor import scan as doctor_scan  # noqa: E402
 from kb_index_db import load_all_nodes, open_index  # noqa: E402
 import operation_trace as trace  # noqa: E402
 from support_feedback import generate  # noqa: E402
@@ -76,7 +77,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
     def log_request(self, code="-", size="-") -> None:
         # Only persist known route labels, never query strings, KB names or raw request lines.
         path = getattr(self, "path", "").partition("?")[0]
-        if path in {"/api/dashboard", "/api/index", "/api/settings", "/api/dreaming/diagnose", "/api/dreaming/feedback", "/favicon.ico"}:
+        if path in {"/api/dashboard", "/api/health", "/api/index", "/api/settings", "/api/dreaming/diagnose", "/api/dreaming/feedback", "/favicon.ico"}:
             route = path
         elif path == "/api/dreaming/runs" or path.startswith("/api/dreaming/runs/"):
             route = "/api/dreaming/runs"
@@ -334,6 +335,36 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                     status=HTTPStatus.INTERNAL_SERVER_ERROR,
                 )
             return
+        if path == "/api/health":
+            if not self._authorized():
+                self._reject_unauthorized()
+                return
+            try:
+                report = doctor_scan(self.kb, ROOT)
+                errors = [
+                    {
+                        "code": item.code,
+                        "path": item.path,
+                        "message": item.message,
+                        "repair": item.repair,
+                    }
+                    for item in report.findings
+                    if item.severity == "error"
+                ]
+                self._send_json(
+                    {
+                        "schema_version": "byteworker-health/v1",
+                        "summary": report.summary(),
+                        "error_count": len(errors),
+                        "errors": errors[:20],
+                    }
+                )
+            except Exception as exc:
+                self._send_json(
+                    {"error": {"code": "HEALTH_SCAN_FAILED", "message": str(exc)}},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+            return
         if path == "/api/index":
             if not self._authorized():
                 self._reject_unauthorized()
@@ -428,6 +459,36 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if path == "/api/health":
+            if not self._authorized():
+                self._reject_unauthorized()
+                return
+            try:
+                report = doctor_scan(self.kb, ROOT)
+                errors = [
+                    {
+                        "code": item.code,
+                        "path": item.path,
+                        "message": item.message,
+                        "repair": item.repair,
+                    }
+                    for item in report.findings
+                    if item.severity == "error"
+                ]
+                self._send_json(
+                    {
+                        "schema_version": "byteworker-health/v1",
+                        "summary": report.summary(),
+                        "error_count": len(errors),
+                        "errors": errors[:20],
+                    }
+                )
+            except Exception as exc:
+                self._send_json(
+                    {"error": {"code": "HEALTH_SCAN_FAILED", "message": str(exc)}},
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+            return
         if path == "/api/index":
             if not self._authorized():
                 self._reject_unauthorized()

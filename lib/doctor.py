@@ -359,7 +359,8 @@ class Doctor:
                 "STALE_TEMP_FILE",
                 _relative(path, self.kb),
                 "发现事务临时文件，可能是中断写入残留。",
-                repair="与目标文件及本地 git 核对后人工删除或恢复。",
+                repair="运行 doctor fix --only hygiene 自动清理。",
+                auto_fix="hygiene",
             )
 
     def _markdown(self, path: Path, kind: str) -> tuple[Dict[str, Any], str] | None:
@@ -382,12 +383,22 @@ class Doctor:
             )
             return None
         if duplicate_keys:
-            self.add(
-                "error",
-                f"{kind}_DUPLICATE_FRONTMATTER_KEY",
-                relative,
-                "frontmatter 存在重复字段: " + ", ".join(duplicate_keys),
-            )
+            if kind == "RAW":
+                self.add(
+                    "warning",
+                    "RAW_DUPLICATE_FRONTMATTER_KEY",
+                    relative,
+                    "frontmatter 存在重复字段: " + ", ".join(duplicate_keys),
+                    repair="运行 doctor fix --only hygiene 自动去重。",
+                    auto_fix="hygiene",
+                )
+            else:
+                self.add(
+                    "error",
+                    f"{kind}_DUPLICATE_FRONTMATTER_KEY",
+                    relative,
+                    "frontmatter 存在重复字段: " + ", ".join(duplicate_keys),
+                )
         return parse_frontmatter(text)
 
     def scan_raws(self) -> None:
@@ -447,10 +458,10 @@ class Doctor:
                 ]
                 if missing:
                     self.add(
-                        "error",
+                        "warning",
                         "RAW_CURRENT_SCHEMA_MISSING_FIELDS",
                         relative,
-                        "当前 payload schema 缺少字段: " + ", ".join(missing),
+                        "历史 raw 缺少当前 payload schema 字段: " + ", ".join(missing),
                     )
             source_type = str(frontmatter.get("source_type", "")).strip()
             if source_type and source_type not in ALLOWED_SOURCE_TYPES:
@@ -494,7 +505,13 @@ class Doctor:
                 )
             if not body.strip():
                 if payload_schema == PAYLOAD_SCHEMA:
-                    self.add("error", "RAW_EMPTY_BODY", relative, "raw 正文为空。")
+                    self.add(
+                        "warning",
+                        "RAW_EMPTY_BODY",
+                        relative,
+                        "历史 raw 正文为空，不能作为事实证据。",
+                        repair="如需恢复可重新摄取原来源。",
+                    )
                 else:
                     self.add(
                         "warning",
@@ -899,6 +916,8 @@ class Doctor:
                         "RAW_TARGET_NOT_IN_NODE_SOURCES",
                         node["relative_path"],
                         f"raw {raw_id} 指向该节点，但节点 sources 未包含它。",
+                        repair="运行 doctor fix --only hygiene 自动回填 sources。",
+                        auto_fix="hygiene",
                     )
             is_current = str(frontmatter.get("payload_schema", "")).strip() == PAYLOAD_SCHEMA
             if (
@@ -991,11 +1010,12 @@ class Doctor:
                     )
                 elif target not in self.nodes:
                     self.add(
-                        "error",
+                        "warning",
                         "NODE_DANGLING_LINK",
                         node["relative_path"],
                         f"悬空 links: {node_id} -> {target}",
-                        repair="人工裁决改 id、补建节点或删除链接。",
+                        repair="运行 doctor fix --only links 确定性移除死链。",
+                        auto_fix="links",
                     )
                 elif node_id not in self.nodes[target]["links"]:
                     self.add(
@@ -1139,13 +1159,46 @@ def apply_repairs(
     autolink: bool = False,
     dry_run: bool = False,
 ) -> List[Dict[str, Any]]:
+    from kb_hygiene import run_hygiene
+
     requested = list(dict.fromkeys(actions))
-    allowed = {"index", "links"}
+    allowed = {"hygiene", "index", "links"}
     unknown = sorted(set(requested) - allowed)
     if unknown:
         raise ValueError("未知 repair action: " + ", ".join(unknown))
     results: List[Dict[str, Any]] = []
     for action in requested:
+        if action == "hygiene":
+            try:
+                summary = run_hygiene(kb, dry_run=dry_run)
+                stdout = (
+                    f"deduped_raws={len(summary['deduped_raws'])} "
+                    f"backfilled_nodes={len(summary['backfilled_nodes'])} "
+                    f"removed_temps={len(summary['removed_temps'])}"
+                )
+                results.append(
+                    {
+                        "action": "hygiene",
+                        "ok": True,
+                        "exit_code": 0,
+                        "stdout": stdout,
+                        "stderr": "",
+                        "mode": "dry-run" if dry_run else "apply",
+                    }
+                )
+            except Exception as exc:
+                results.append(
+                    {
+                        "action": "hygiene",
+                        "ok": False,
+                        "exit_code": 1,
+                        "stdout": "",
+                        "stderr": str(exc),
+                        "mode": "dry-run" if dry_run else "apply",
+                    }
+                )
+                break
+            continue
         if action == "index":
             command = [
                 sys.executable,

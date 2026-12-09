@@ -62,7 +62,7 @@ def parser() -> argparse.ArgumentParser:
         if name != "fix":
             continue
         command.add_argument(
-            "--only", default="index,links", help="fix 范围，逗号分隔:index,links",
+            "--only", default="hygiene,index,links", help="fix 范围，逗号分隔:hygiene,index,links",
         )
         command.add_argument("--autolink", action="store_true", help="把正文提及的已存在节点补进 links")
         command.add_argument("--dry-run", action="store_true", help="预演 fix，不写回")

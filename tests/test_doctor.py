@@ -603,7 +603,7 @@ links: []
         self.assertNotIn("NODE_BACKLINK_MISSING", after)
         self.assertNotIn("NODE_LINK_DUPLICATE", after)
 
-    def test_fix_does_not_guess_dangling_or_missing_sections(self):
+    def test_fix_cleans_dangling_links_without_guessing_missing_sections(self):
         reading = self.kb / "knowledge/readings/reading-example.md"
         text = reading.read_text(encoding="utf-8")
         text = text.replace("links: []", "links: [project-missing]")
@@ -611,7 +611,7 @@ links: []
         reading.write_text(text, encoding="utf-8")
         apply_repairs(self.kb, ROOT, ["index", "links"])
         after = self.codes()
-        self.assertIn("NODE_DANGLING_LINK", after)
+        self.assertNotIn("NODE_DANGLING_LINK", after)
         self.assertIn("NODE_MISSING_SECTIONS", after)
 
     def test_missing_provenance_is_reported_without_aborting_scan(self):
@@ -821,7 +821,7 @@ links: []
     def test_raw_index_blocker_does_not_block_independent_backlinks(self):
         self.add_one_way_area_link()
         raw = self.kb / "raw_data/2026-07-28-example.md"
-        raw.write_text(raw.read_text().replace("source_type: web", "source_type: web\nsource_type: web"))
+        raw.write_text("no frontmatter at all\n", encoding="utf-8")
         raw_before = raw.read_bytes()
         index = self.kb / "INDEX.md"
         index.write_text("# stale\n")
@@ -987,7 +987,8 @@ links: []
         reading = self.kb / "knowledge/readings/reading-example.md"
         reading.write_text(
             reading.read_text(encoding="utf-8").replace(
-                "sources:\n  - raw-2026-07-28-example\n", ""
+                "primary_source: raw-2026-07-28-example",
+                "primary_source: raw-missing",
             ),
             encoding="utf-8",
         )
@@ -1007,7 +1008,8 @@ links: []
         reading = self.kb / "knowledge/readings/reading-example.md"
         reading.write_text(
             reading.read_text(encoding="utf-8").replace(
-                "sources:\n  - raw-2026-07-28-example\n", ""
+                "primary_source: raw-2026-07-28-example",
+                "primary_source: raw-missing",
             ),
             encoding="utf-8",
         )

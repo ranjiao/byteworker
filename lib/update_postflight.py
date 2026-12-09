@@ -20,7 +20,7 @@ from kb_write_txn import (
 )
 
 
-AUTO_FIX_ACTIONS = {"index", "links", "autolink"}
+AUTO_FIX_ACTIONS = {"hygiene", "index", "links", "autolink"}
 GLOBAL_REPAIR_BLOCKERS = {
     "KB_NOT_FOUND",
     "KB_INSIDE_SKILL_REPO",
@@ -123,12 +123,12 @@ def _actions(
     unknown = sorted(fixes - AUTO_FIX_ACTIONS)
     if unknown:
         raise RuntimeError("doctor 返回未知 auto_fix: " + ", ".join(unknown))
-    allowed = {"index", "links"} if allowed is None else allowed
-    if unknown := allowed - {"index", "links"}:
+    allowed = {"hygiene", "index", "links"} if allowed is None else allowed
+    if unknown := allowed - {"hygiene", "index", "links"}:
         raise ValueError("未知 repair action: " + ", ".join(sorted(unknown)))
     if autolink and "autolink" in fixes:
         fixes.add("links")
-    return [action for action in ("index", "links") if action in fixes & allowed]
+    return [action for action in ("hygiene", "links", "index") if action in fixes & allowed]
 
 
 def _blocks_index(kb: Path, finding: Finding) -> bool:
@@ -168,10 +168,14 @@ def _repair_blockers(
     dirty = _dirty_paths(kb)
     if action == "index" and "INDEX.md" in dirty:
         reasons.append("INDEX.md 正在被编辑")
-    if action == "links" and any(
+    if action in {"links", "hygiene"} and any(
         path.startswith("knowledge/") and path.endswith(".md") for path in dirty
     ):
         reasons.append("knowledge 节点存在未提交编辑")
+    if action == "hygiene" and any(
+        path.startswith("raw_data/") and path.endswith(".md") for path in dirty
+    ):
+        reasons.append("raw_data 存在未提交编辑")
     if journal_path in dirty:
         reasons.append("当天 journal 存在未提交编辑")
     return reasons
@@ -319,6 +323,8 @@ def _run_postflight_locked(
             journal_path = f"journal/{now:%Y-%m}/{now:%Y-%m-%d}.md"
             possible_paths = [kb / "INDEX.md", kb / journal_path]
             possible_paths.extend(sorted((kb / "knowledge").glob("**/*.md")))
+            if "hygiene" in ready:
+                possible_paths.extend(sorted((kb / "raw_data").glob("*.md")))
             snapshots = snapshot_files(possible_paths)
             git_index_snapshot = snapshot_git_index(kb)
             head_snapshot = _head(kb)
@@ -343,6 +349,7 @@ def _run_postflight_locked(
                     for path in repair_paths
                     if path == "INDEX.md"
                     or (path.startswith("knowledge/") and path.endswith(".md"))
+                    or ("hygiene" in ready and path.startswith("raw_data/") and path.endswith(".md"))
                 ]
                 unexpected_paths = set(repair_paths) - set(allowed)
                 if unexpected_paths:
